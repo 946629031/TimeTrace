@@ -22,5 +22,9 @@ TimeTrace.app/
 *.log
 *.tmp
 
+# Chrome 扩展开发（dist 需要提交，node_modules/私钥不需要）
+chrome-extension/node_modules/
+chrome-extension/keys/*.pem
+
 # macOS
 .DS_Store
