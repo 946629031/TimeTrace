@@ -2,6 +2,10 @@
 
 你的角色：本项目的技术负责人 + 实现者 + 自测者。当前**只做 Phase 1**。
 
+> **【2026-12-12 老板确认】目标机就是本机 macOS 14.4.1，不必迁就 12.7.1。**
+> 因此：deployment target 用 **14.0**；Swift Charts（macOS 13+）**允许直接使用**；不需要为 12.0 写任何降级实现。
+> 唯一限制：不得使用 14.4.1 之后（macOS 15 / 26）才引入的 API。下文第 0 节中关于 12.0 兼容的段落按此覆盖。
+
 ## 0. 已由协调者核实的本机事实（以此为准，不要重复探测浪费时间，但要自己复核构建工具链）
 
 ```
@@ -16,8 +20,14 @@ Xcode          : 未安装 /Applications/Xcode.app；xcode-select -p = /Library/
 **由此确定的两条硬约束：**
 
 1. **不能用 xcodebuild 建工程**。用 Swift Package Manager 构建可执行文件，再用手写脚本组装 `.app` bundle（Info.plist + Contents/MacOS/ + 可选 ad-hoc codesign）。必须给出 `make` 或 `./build.sh` 一条命令产物即 `.app`。
-2. **兼容性以 deployment target 为准，不靠本机运行时**。`MACOSX_DEPLOYMENT_TARGET=12.0`，所有 SwiftUI/AppKit API 必须在 macOS 12.0 可用；任何 13.0+ 的 API 一律不用，或用 `if #available(macOS 13, *)` 包裹并给出 12 的降级实现。
-   - **Swift Charts 是 macOS 13+**，Phase 1 不要依赖它；如需图表用 SwiftUI 自绘（矩形条即可），或直接不做图。
+2. **兼容性以本机为准**。`MACOSX_DEPLOYMENT_TARGET=14.0`。SwiftUI/AppKit/Swift Charts 只要 macOS 14.4.1 支持就可以直接用；不要使用 macOS 15+ 或更新系统的 API。本机运行时测试即目标机测试，不需要写"仅静态兼容"这类免责声明。
+
+<details><summary>历史约束（已被上文覆盖，仅留档）</summary>
+
+- ~~deployment target 12.0、所有 API 必须 12.0 可用~~
+- ~~Swift Charts 是 macOS 13+，Phase 1 不要依赖它~~
+
+</details>
 
 ## 1. 目标
 

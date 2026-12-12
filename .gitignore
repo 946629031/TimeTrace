@@ -1,0 +1,26 @@
+# Swift Package Manager
+.build/
+.swiftpm/
+Package.resolved
+
+# Xcode artifacts (not used, kept for safety)
+DerivedData/
+*.xcodeproj
+*.xcworkspace
+
+# Build output
+TimeTrace.app/
+*.app
+
+# Databases (never commit user data)
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.db
+
+# Logs & temp
+*.log
+*.tmp
+
+# macOS
+.DS_Store

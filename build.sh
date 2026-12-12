@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# 构建 TimeTrace.app。用法：./build.sh  （或 make）
+set -euo pipefail
+cd "$(dirname "$0")"
+
+CONFIG="${CONFIG:-release}"
+APP_NAME="TimeTrace"
+BUNDLE_ID="com.timetrace.TimeTrace"
+APP_DIR="$PWD/$APP_NAME.app"
+VERSION="0.1.0"
+
+export MACOSX_DEPLOYMENT_TARGET=14.0
+
+echo "==> swift build -c $CONFIG"
+swift build -c "$CONFIG" --product "$APP_NAME"
+
+BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
+BIN="$BIN_DIR/$APP_NAME"
+if [ ! -x "$BIN" ]; then
+  echo "error: 找不到可执行文件 $BIN" >&2
+  exit 1
+fi
+
+echo "==> 组装 $APP_NAME.app"
+rm -rf "$APP_DIR"
+mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
+cp "$BIN" "$APP_DIR/Contents/MacOS/$APP_NAME"
+
+cat > "$APP_DIR/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>zh_CN</string>
+    <key>CFBundleExecutable</key>
+    <string>$APP_NAME</string>
+    <key>CFBundleIdentifier</key>
+    <string>$BUNDLE_ID</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>时迹</string>
+    <key>CFBundleDisplayName</key>
+    <string>时迹 TimeTrace</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>$VERSION</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
+    <key>NSSupportsAutomaticTermination</key>
+    <false/>
+    <key>NSSupportsSuddenTermination</key>
+    <false/>
+    <key>NSHumanReadableCopyright</key>
+    <string>Copyright © 2026 TimeTrace. 本地数据，不上传。</string>
+</dict>
+</plist>
+PLIST
+
+if [ -f "Resources/AppIcon.icns" ]; then
+  cp "Resources/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
+  /usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string AppIcon" "$APP_DIR/Contents/Info.plist" >/dev/null
+fi
+
+# Ad-hoc 签名：本机构建、本机运行，足够；也便于 TCC/通知等系统服务识别。
+if command -v codesign >/dev/null 2>&1; then
+  codesign --force --identifier "$BUNDLE_ID" --sign - "$APP_DIR" >/dev/null 2>&1 \
+    && echo "==> ad-hoc codesign 完成" \
+    || echo "warning: ad-hoc codesign 失败（不影响本机运行）" >&2
+fi
+
+echo "==> 完成：$APP_DIR"
+echo "    启动：open \"$APP_DIR\""
+echo "    无签名/下载来源被 Gatekeeper 拦时：xattr -dr com.apple.quarantine \"$APP_DIR\""
