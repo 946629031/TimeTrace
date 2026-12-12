@@ -1,0 +1,111 @@
+import Foundation
+import Combine
+import TimeTraceCore
+
+/// UI 背后的视图模型：持有引擎与数据库，定时快照（2 秒）供 SwiftUI 展示。
+/// 快照只在内存里算，不写库。
+@MainActor
+final class AppModel: ObservableObject {
+    @Published private(set) var summary: UsageSummary = .empty
+    @Published private(set) var todaySeconds: Int = 0
+    @Published private(set) var status: MonitorStatus = .running
+    @Published private(set) var currentAppName: String?
+    @Published private(set) var isPaused: Bool = false
+    @Published private(set) var liveSeconds: Int = 0
+    @Published private(set) var loadError: String?
+    @Published var selectedDate: Date = Date() {
+        didSet {
+            guard !Calendar.current.isDate(oldValue, inSameDayAs: selectedDate) else { return }
+            refresh()
+        }
+    }
+
+    let engine: MonitorEngine
+    let database: TimeTraceDatabase
+
+    private var refreshTimer: Timer?
+    private var isRefreshing = false
+
+    init(engine: MonitorEngine, database: TimeTraceDatabase) {
+        self.engine = engine
+        self.database = database
+        refresh()
+
+        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.refresh()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        refreshTimer = timer
+    }
+
+    deinit {
+        refreshTimer?.invalidate()
+    }
+
+    var isViewingToday: Bool {
+        Calendar.current.isDateInToday(selectedDate)
+    }
+
+    var selectedDayTitle: String {
+        if isViewingToday { return "今天" }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy 年 M 月 d 日"
+        formatter.timeZone = .current
+        return formatter.string(from: selectedDate)
+    }
+
+    // MARK: - 操作
+
+    func togglePause() {
+        engine.togglePaused()
+        refresh()
+    }
+
+    func goPreviousDay() {
+        shiftDay(by: -1)
+    }
+
+    func goNextDay() {
+        shiftDay(by: 1)
+    }
+
+    func goToToday() {
+        selectedDate = Date()
+    }
+
+    private func shiftDay(by days: Int) {
+        guard let newDate = Calendar.current.date(byAdding: .day, value: days, to: selectedDate) else { return }
+        // 不允许翻到未来。
+        if days > 0, Calendar.current.startOfDay(for: newDate) > Calendar.current.startOfDay(for: Date()) { return }
+        selectedDate = newDate
+    }
+
+    // MARK: - 刷新
+
+    func refresh() {
+        guard !isRefreshing else { return }
+        isRefreshing = true
+        defer { isRefreshing = false }
+
+        let now = Date()
+        do {
+            let range = UsageStatistics.dayRange(containing: selectedDate)
+            let records = try database.records(overlapping: range)
+            summary = UsageStatistics.summary(records: records, range: range, now: now)
+
+            let todayRange = UsageStatistics.dayRange(containing: now)
+            let todayRecords = try database.records(overlapping: todayRange)
+            todaySeconds = UsageStatistics.summary(records: todayRecords, range: todayRange, now: now).totalSeconds
+            loadError = nil
+        } catch {
+            loadError = "读取数据库失败：\(error)"
+        }
+
+        status = engine.status
+        isPaused = engine.isPaused
+        liveSeconds = engine.liveSeconds
+        currentAppName = engine.currentApp?.name
+    }
+}
