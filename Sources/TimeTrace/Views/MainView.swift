@@ -4,6 +4,22 @@ import TimeTraceCore
 struct MainView: View {
     @ObservedObject var model: AppModel
     @State private var selectedSegmentID: Int64?
+    @State private var tab: MainTab = .board
+
+    /// 顶部左上角的两页：看板先看整体, 明细再逐条对账。
+    /// 左栏只在明细页出现, 看板页用它自己的卡片铺满整窗。
+    enum MainTab: String, CaseIterable, Identifiable {
+        case board
+        case detail
+
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .board: return "看板"
+            case .detail: return "明细"
+            }
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -11,11 +27,16 @@ struct MainView: View {
             Divider()
             toolbar
             Divider()
-            HStack(spacing: 0) {
-                summaryColumn
-                    .frame(width: 360)
-                Divider()
-                detailColumn
+            switch tab {
+            case .board:
+                BoardView(model: model)
+            case .detail:
+                HStack(spacing: 0) {
+                    summaryColumn
+                        .frame(width: 360)
+                    Divider()
+                    detailColumn
+                }
             }
         }
         .frame(minWidth: 860, minHeight: 580)
@@ -31,6 +52,17 @@ struct MainView: View {
                 .foregroundStyle(.tint)
             Text("时迹")
                 .font(.system(size: 17, weight: .semibold, design: .rounded))
+
+            Picker("", selection: $tab) {
+                ForEach(MainTab.allCases) { item in
+                    Text(item.title).tag(item)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 128)
+            .help("看板看整体, 明细逐条对账（包含左栏排行）")
+
             statusBadge
 
             if model.status == .running, let app = model.currentAppName {
@@ -315,12 +347,7 @@ struct MainView: View {
     }
 
     private static func categoryColor(_ category: PageCategory) -> Color {
-        switch category {
-        case .study: return .blue
-        case .work: return .purple
-        case .entertainment: return .orange
-        case .unknown: return .secondary
-        }
+        CategoryPalette.color(category)
     }
 
     /// 已归类的页面才挂标签；「未分类」不挂，避免整屏噪音。

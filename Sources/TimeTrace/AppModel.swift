@@ -11,6 +11,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var categories: [String: PageCategoryEntry] = [:]
     @Published private(set) var appCategories: [String: AppCategoryEntry] = [:]
     @Published private(set) var categorySummary: CategorySummary = .empty
+    @Published private(set) var boardHourly: [BoardHourBucket] = []
+    @Published private(set) var boardWeek: [BoardDayBucket] = []
     @Published private(set) var todaySeconds: Int = 0
     @Published private(set) var status: MonitorStatus = .running
     @Published private(set) var currentAppName: String?
@@ -117,6 +119,19 @@ final class AppModel: ObservableObject {
             categorySummary = CategoryStatistics.summary(usage: summary,
                                                           pages: pageSummary,
                                                           appCategories: appCategories)
+
+            let calendar = Calendar.current
+            boardHourly = BoardStatistics.hourlyBuckets(segments: summary.segments,
+                                                        range: range,
+                                                        now: now,
+                                                        calendar: calendar)
+            let weekStart = calendar.date(byAdding: .day, value: -6, to: range.start) ?? range.start
+            let weekRecords = try database.records(overlapping: DateInterval(start: weekStart, end: range.end))
+            boardWeek = BoardStatistics.dailyBuckets(records: weekRecords,
+                                                     days: 7,
+                                                     endingAt: selectedDate,
+                                                     now: now,
+                                                     calendar: calendar)
 
             let todayRange = UsageStatistics.dayRange(containing: now)
             let todayRecords = try database.records(overlapping: todayRange)
