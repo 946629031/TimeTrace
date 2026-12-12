@@ -345,8 +345,12 @@ socket 文件需要在启动时 `unlink` 后重建(已实现)。
 **决策**:
 
 - `./build.sh` 仍然先在项目根目录组装 `TimeTrace.app` (自测与验收脚本按路径直接调用它),
-  随后调用 `install-app.sh` 把同一份 bundle **同步到 `/Applications/TimeTrace.app`**。
+  随后调用 `install-app.sh` 把同一份 bundle **同步到 `/Applications/时迹.app`**。
   `INSTALL_APP=0 ./build.sh` 可跳过安装 (CI/纯自测)。
+- 安装副本的**目录名用中文 `时迹.app`**, 内部可执行文件仍是 `TimeTrace`, bundle id 不变。
+  原因: 聚焦按文件名匹配最稳, `TimeTrace.app` 加 `zh_CN.lproj/InfoPlist.strings` 试过,
+  `mdls kMDItemDisplayName` 仍停在 `TimeTrace`, 搜「时迹」搜不到; 改成中文目录名后 `mdfind 时迹`
+  立刻命中, 启动台/Finder 里也直接显示中文。老的 ASCII 安装副本会被顺手清掉。
 - `install-app.sh` 用「同级临时目录 + `mv` 换位」而不是原地覆盖, 避免替换到一半留下半个 bundle;
   换完调 `lsregister -f` 让启动台/聚焦立刻认到新副本, 并用 `lsregister -u` 注销项目内副本,
   避免应用列表里出现两个同名「时迹」。

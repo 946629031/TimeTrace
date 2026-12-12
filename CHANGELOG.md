@@ -6,8 +6,9 @@
 
 ### 新增
 
-- 构建后自动把 `时迹` 装到 `/Applications/TimeTrace.app`，启动台里能直接看到图标，
-  聚焦（Cmd+Space）搜「时迹」或「TimeTrace」也能启动，不用再记项目路径。
+- 构建后自动把 `时迹` 装到 `/Applications/时迹.app`，启动台里能直接看到图标，
+  聚焦（Cmd+Space）搜「时迹」也能启动（副本目录名用中文，聚焦按文件名就能命中），
+  不用再记项目路径；`open -a 时迹` 同样可用。
 - `./install-app.sh` 可单独执行，幂等；`INSTALL_APP=0 ./build.sh` 只构建不安装。
 
 ### 变更

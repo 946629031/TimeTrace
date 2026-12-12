@@ -30,10 +30,13 @@
   打标契约 `docs/classify.md`; **App 不联网、不做自动分类**.
 - 真实库迁移已验证: v2 → v3, 18 条页面记录 `url_key` 全回填, 5 条被归一.
 - 分发入口 (v0.3.1, ADR-019): `build.sh` 组装完自动调 `install-app.sh` 同步到
-  `/Applications/TimeTrace.app` (同级临时目录 + `mv` 换位, 再 `lsregister -f` 刷新, 并 `lsregister -u` 注销
+  `/Applications/时迹.app` (同级临时目录 + `mv` 换位, 再 `lsregister -f` 刷新, 并 `lsregister -u` 注销
   项目内副本), 启动台/聚焦能搜到「时迹」; `INSTALL_APP=0 ./build.sh` 只构建.
 - 单实例守卫 (`main.swift`): 同 bundle id 已有实例 → 激活它并退出; 带 `TIMETRACE_TEST_MODE` /
   `DB_PATH` / `SOCKET_PATH` / `SNAPSHOT_PATH` 的自动化运行放行.
+- 安装副本目录名用中文 `时迹.app` (内部可执行文件仍 `TimeTrace`): 只加 `zh_CN.lproj/InfoPlist.strings`
+  时 `mdls kMDItemDisplayName` 仍为 `TimeTrace`, 聚焦搜「时迹」搜不到; 改名后立刻命中.
+  `install-app.sh` 会顺手删掉 0.3.0 时代装的 ASCII 副本, 避免启动台出现两个图标.
 - `install-host.sh` 的 host 路径优先取 `/Applications` 副本, 避免重建时 `rm -rf` 造成的 host 空档.
 - `FileLogger` 改 `open(O_APPEND)` 追加写; 新增自测「多实例交替写行不互相覆盖」(第 54 项).
 
@@ -63,7 +66,7 @@
 ```
 ./test.sh   → 总计：54 个用例，通过 54，失败 0
 ./build.sh  → ==> 构建产物：.../TimeTrace.app（ad-hoc codesign 完成）
-              ==> 安装到 /Applications/TimeTrace.app
+              ==> 安装到 /Applications/时迹.app
 ```
 
 本轮运行时证据 (全部是临时库, 不污染真实数据):
@@ -77,12 +80,20 @@
 | `install-host.sh` | 连跑两次清单完全一致 (幂等) |
 | 真实 Chrome 手测 (真实库) | 10 段页面 + 5 段间隙, `303 = 154 + 67 + 82`; 未归类全部来自扩展上线前 |
 | 重启后 host 重连 | host 进程未退出, 重连到新实例的同一 socket (lsof 可见已连接 fd) |
-| 安装副本可被系统识别 | `/Applications/TimeTrace.app` codesign=adhoc, `lsappinfo` 报 `LSBundlePath=/Applications/TimeTrace.app`, 版本 0.3.1 |
-| 单实例守卫 | 运行中直启安装副本 → 打印 `[SINGLE] 已有实例在运行（pid=82801）…退出`, 进程数仍为 1 |
+| 安装副本可被系统识别 | `/Applications/时迹.app` codesign=adhoc, `lsappinfo` 报 `LSBundlePath=/Applications/时迹.app`, 版本 0.3.1 |
+| 单实例守卫 | 运行中直启安装副本 → 打印 `[SINGLE] 已有实例在运行（pid=93631）…退出`, 进程数仍为 1, 日志行完整无乱码 |
+| 聚焦可见性 | `mdfind -onlyin /Applications 时迹` → `/Applications/时迹.app`; `mdls kMDItemDisplayName` = 时迹 |
 
-## 最近 commit
+## 最近 commit (v0.3.1)
 
-上一轮留下的是占位提交 `739c824 temp: deepseek 额度用完了，现在切换 coding agent`（含 Phase 2 全部代码）。
+```
+9f2df4b docs: v0.3.1 安装位置、单实例与 ADR-019
+db30bdb feat(build): 构建后自动装到 /Applications，启动台/聚焦能搜到
+21707b1 feat(app): 单实例守卫，两份副本不会双写记录
+a766d01 fix(core): 日志改 O_APPEND 追加写，多进程不再写出半行乱码
+```
+
+上一轮 (含 0.3.0 分类) 留下的是占位提交 `739c824 temp: deepseek 额度用完了，现在切换 coding agent`（含 Phase 2 全部代码）。
 本轮把它拆成按层的小步提交（每个提交都单独验证过可编译）：
 
 ```
@@ -98,7 +109,8 @@ a3ba57f feat(core): 标签页事件协议、schema v2 与页面记录模型
 
 ## 未提交变更
 
-v0.3.1 全部改动未提交: `build.sh` / `install-app.sh`(新) / `install-host.sh` / `Sources/TimeTrace/main.swift` /
+v0.3.1 已提交 3 个代码/脚本提交 + 1 个文档提交 (见下); 中文目录名改名与 README 补充为后续改动:
+`build.sh` / `install-app.sh`(新) / `install-host.sh` / `Sources/TimeTrace/main.swift` /
 `Sources/TimeTraceCore/Support.swift` / `Sources/TimeTraceSelfTest/SupportTests.swift`(新) /
 `Sources/TimeTraceSelfTest/main.swift` / README / AGENTS / CHANGELOG / DECISIONS / HANDOFF。
 
