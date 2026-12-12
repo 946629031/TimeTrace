@@ -8,6 +8,7 @@ import TimeTraceCore
 final class AppModel: ObservableObject {
     @Published private(set) var summary: UsageSummary = .empty
     @Published private(set) var pageSummary: PageUsageSummary = .empty
+    @Published private(set) var categories: [String: PageCategoryEntry] = [:]
     @Published private(set) var todaySeconds: Int = 0
     @Published private(set) var status: MonitorStatus = .running
     @Published private(set) var currentAppName: String?
@@ -102,9 +103,11 @@ final class AppModel: ObservableObject {
                 guard let bundleID = record.bundleID else { return false }
                 return ChromeIntegration.bundleIDs.contains(bundleID)
             }
+            categories = try database.pageCategories()
             pageSummary = PageStatistics.summary(pages: pages,
                                                  gaps: gaps,
                                                  chromeRecords: chromeRecords,
+                                                 categories: categories,
                                                  range: range,
                                                  now: now)
 
@@ -136,6 +139,24 @@ final class AppModel: ObservableObject {
     static func isChromeRow(_ row: UsageSegmentRow) -> Bool {
         guard let bundleID = row.bundleID else { return false }
         return ChromeIntegration.bundleIDs.contains(bundleID)
+    }
+
+    // MARK: - 页面分类
+
+    /// 用户在界面里给某个页面定分类。写 `source = user`，离线打标时不会被覆盖。
+    /// 选「未分类」等价于撤回结论（删行），以后可以重新打标。
+    func setCategory(_ category: PageCategory, forURLKey urlKey: String) {
+        guard !urlKey.isEmpty else { return }
+        do {
+            try database.setPageCategory(urlKey: urlKey, category: category, source: CategorySource.user)
+            refresh()
+        } catch {
+            loadError = "写入分类失败：\(error)"
+        }
+    }
+
+    func category(forURLKey urlKey: String) -> PageCategory {
+        categories[urlKey]?.category ?? .unknown
     }
 
     /// 展示用应用名：`Google Chrome` → `Chrome`（Beta / Canary 保留后缀）。

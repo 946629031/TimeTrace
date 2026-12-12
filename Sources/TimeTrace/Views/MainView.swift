@@ -220,6 +220,8 @@ struct MainView: View {
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 6)
             } else {
+                categoryBreakdown
+
                 ForEach(model.pageSummary.domains.prefix(10)) { site in
                     siteRow(site)
                 }
@@ -239,12 +241,72 @@ struct MainView: View {
         }
     }
 
+    /// 页面时长按分类拆开：四个数加起来等于页面总时长（不含间隙与未归类）。
+    private var categoryBreakdown: some View {
+        HStack(spacing: 10) {
+            ForEach(PageCategory.allCases, id: \.self) { category in
+                HStack(spacing: 3) {
+                    Circle()
+                        .fill(Self.categoryColor(category))
+                        .frame(width: 6, height: 6)
+                    Text(category.displayName)
+                        .foregroundStyle(.secondary)
+                    Text(DurationFormat.human(model.pageSummary.seconds(in: category)))
+                        .monospacedDigit()
+                        .foregroundStyle(.primary)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .font(.caption2)
+        .padding(.top, 1)
+    }
+
+    private static func categoryColor(_ category: PageCategory) -> Color {
+        switch category {
+        case .study: return .blue
+        case .work: return .purple
+        case .entertainment: return .orange
+        case .unknown: return .secondary
+        }
+    }
+
+    /// 已归类的页面才挂标签；「未分类」不挂，避免整屏噪音。
+    private func categoryTag(_ category: PageCategory) -> some View {
+        Text(category.displayName)
+            .font(.caption2.weight(.medium))
+            .foregroundStyle(Self.categoryColor(category))
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .background(Self.categoryColor(category).opacity(0.15), in: Capsule())
+    }
+
+    @ViewBuilder
+    private func categoryMenu(for page: PageUsageRow) -> some View {
+        ForEach(PageCategory.allCases, id: \.self) { category in
+            Button {
+                model.setCategory(category, forURLKey: page.urlKey)
+            } label: {
+                if page.category == category {
+                    Label(category.displayName, systemImage: "checkmark")
+                } else {
+                    Text(category.displayName)
+                }
+            }
+        }
+        Divider()
+        Text(page.urlKey)
+    }
+
     private func siteRow(_ site: SiteUsageSummary) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Text(site.domain)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                if site.category.isClassified {
+                    categoryTag(site.category)
+                }
                 Spacer(minLength: 8)
                 Text(DurationFormat.human(site.seconds))
                     .monospacedDigit()
@@ -279,9 +341,14 @@ struct MainView: View {
     private func pageRow(_ page: PageUsageRow) -> some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(page.title ?? page.url)
-                    .font(.caption)
-                    .lineLimit(1)
+                HStack(spacing: 5) {
+                    Text(page.title ?? page.url)
+                        .font(.caption)
+                        .lineLimit(1)
+                    if page.category.isClassified {
+                        categoryTag(page.category)
+                    }
+                }
                 Text(page.domain)
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
@@ -292,6 +359,7 @@ struct MainView: View {
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
+        .contextMenu { categoryMenu(for: page) }
     }
 
     /// Chrome 总时长 = 网站明细 + 已记录间隙 + 未归类（切换瞬间/噪声过滤）。
@@ -448,9 +516,14 @@ struct MainView: View {
                             ForEach(pages) { page in
                                 HStack(spacing: 8) {
                                     VStack(alignment: .leading, spacing: 1) {
-                                        Text(page.title ?? page.url)
-                                            .font(.caption)
-                                            .lineLimit(1)
+                                        HStack(spacing: 5) {
+                                            Text(page.title ?? page.url)
+                                                .font(.caption)
+                                                .lineLimit(1)
+                                            if page.category.isClassified {
+                                                categoryTag(page.category)
+                                            }
+                                        }
                                         Text(page.url)
                                             .font(.caption2)
                                             .foregroundStyle(.tertiary)
@@ -462,6 +535,7 @@ struct MainView: View {
                                         .font(.caption2.monospacedDigit())
                                         .foregroundStyle(.secondary)
                                 }
+                                .contextMenu { categoryMenu(for: page) }
                             }
                         }
                     }
