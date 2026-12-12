@@ -36,13 +36,17 @@ Phase 2 的网站排行（真实窗口渲染）：
 - 间隙带原因：扩展未上报 / 非网页页面(chrome://、扩展页、file:) / 页面信息缺失。
 - 隐私不变：只存 URL/标题/域名/时间，不读页面正文、不截图、不联网。
 
-### 页面分类（Phase 3）
+### 分类（Phase 3）
 
-- 分类挂在**页面 URL** 上（同一域名下可既有学习也有娱乐），四个值：学习 / 工作 / 娱乐 / 未分类。
+- 分类挂在两处：**页面 URL**（Chrome 里有 URL 的时间，同一域名下可既有学习也有娱乐）和
+  **应用本身**（编辑器、聊天、视频客户端这类没有 URL 的时间）。四个值：学习 / 工作 / 娱乐 / 未分类。
+- 「今日分类」给出全天四类时长：Chrome 按页面拆，其它应用按应用拆，切换瞬间/未打标落「未分类」。
+- **明细记录每一行都能右键**选分类：Chrome 行改该段占时最久的页面，其它应用改应用本身（整天一起变）；
+  「按应用」列表同样支持右键。
 - **不做自动分类、不在运行时联网**：由人（或人指挥的 coding agent）离线读库打标，契约见
   `docs/classify.md`；App 只负责存、展示、以及右键手改（手改优先，打标不会覆盖）。
 - 「网站排行」每行显示该域名下占时最久的那一类，标题下方给出四类时长；
-  「页面 Top」与 Chrome 明细里的每条标签页都能右键改分类。
+  「页面 Top」与 Chrome 明细里的每条标签页也能右键改分类。
 
 ## 环境要求
 
@@ -117,7 +121,7 @@ open -a "时迹"   # 时迹要在运行
 ## 测试
 
 ```bash
-./test.sh           # 53 个自测用例（24 项 Phase 1 + 23 项 Phase 2 + 6 项分类）
+./test.sh           # 59 个自测用例（24 项 Phase 1 + 23 项 Phase 2 + 11 项分类/日志）
 ```
 
 > 本机只有 Command Line Tools，**没有 XCTest.framework**，`swift test` 会报 `XCTest not available`。
@@ -172,8 +176,8 @@ node scripts/fake-native-client.mjs \
 - 日志：同目录 `timetrace.log`（只含应用切换/状态/错误，不含输入内容）
 - 标签页 socket：同目录 `timetrace-tabs.sock`（权限 0600，只在本机文件系统，不监听端口）
 - 表：`app_usage`、`monitor_session`、`meta`（Phase 1）；`page_usage`、`page_gap`（Phase 2）；
-  `page_category`（Phase 3，页面分类）
-- schema 版本：`PRAGMA user_version = 3`，每次升级只新增表/列，老数据原样保留，
+  `page_category`、`app_category`（Phase 3，页面分类 + 应用分类）
+- schema 版本：`PRAGMA user_version = 4`，每次升级只新增表/列，老数据原样保留，
   `page_usage.url_key` 在启动时幂等回填
 - 时间统一 ISO8601 UTC 存储，展示时转本地时区；跨日查询用本地日界换算，不做字符串截断。
 - 隐私红线：不采集键鼠内容、不截图、不读页面正文、不联网上传。

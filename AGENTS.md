@@ -16,7 +16,7 @@
 ./build.sh                 # 构建 release 并同步装到 /Applications/时迹.app
 CONFIG=debug ./build.sh    # debug 构建
 INSTALL_APP=0 ./build.sh   # 只产项目内 TimeTrace.app，不写 /Applications
-./test.sh                  # 54 个自测用例（必须全绿）
+./test.sh                  # 59 个自测用例（必须全绿）
 ./install-host.sh          # 装 Chrome Native Messaging host 清单（幂等）
 open -a "时迹"    # 运行安装副本；open TimeTrace.app 跑项目内副本也行
 ```
@@ -56,8 +56,12 @@ open -a "时迹"    # 运行安装副本；open TimeTrace.app 跑项目内副本
 - 页面分类侧（Phase 3）：
   - 分类挂在**归一后的 URL** 上，不挂域名；归一规则只有 `PageURLKey.normalize` 一处实现，
     写入时物化进 `page_usage.url_key`，别在别处再造一套。
-  - 分类只写 `page_category`（`study`/`work`/`entertainment`/`unknown` 四值），
-    **App 不改 `page_usage` 的原始记录**；分类是视图层标签。
+  - 分类只写 `page_category` / `app_category`（`study`/`work`/`entertainment`/`unknown` 四值），
+    **App 不改 `page_usage` / `app_usage` 的原始记录**；分类是视图层标签。
+  - 分层规则：**Chrome 只按页面分类**（同浏览器里学习/娱乐混在一起），其它应用按应用分类
+    （`app_category`，key = bundle id 或 `name:<小写名>`）。两层时间不重叠，求和时不得重复计入。
+  - 全天四类时长由 `CategoryStatistics.summary` 合成，**未分类是减法兜底**
+    （总时长 − 学习 − 工作 − 娱乐），保持「四类之和 == 总时长」这条不变量。
   - **禁止在 App 内调大模型/联网分类**。打标是离线人工动作，契约在 `docs/classify.md`；
     写库时 SQL 必须带 `WHERE page_category.source = 'agent'`，不得覆盖用户手改的行。
   - 归一规则一改，历史 `url_key` 会与新写入的不一致：改规则就要同时做一次全量回填（见 ADR-018）。
