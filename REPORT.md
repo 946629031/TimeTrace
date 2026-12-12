@@ -1,6 +1,7 @@
-# REPORT — 验收报告（Phase 1 + Phase 2）
+# REPORT — 验收报告（Phase 1 + Phase 2 + Phase 3）
 
-Phase 1 章节在下半部之前，Phase 2 章节从「# REPORT — Phase 2 验收报告」开始。
+Phase 1 章节在前，Phase 2 章节从「# REPORT — Phase 2 验收报告」开始，
+Phase 3 的分类 / 看板 / 自记 / 设置从「# Phase 3 — 看板、自记与设置」继续。
 
 日期：2026-12-12
 验收环境：macOS 14.4.1（23E224）arm64 + Command Line Tools，Apple Swift 5.10，**无 Xcode**。
@@ -277,3 +278,112 @@ Phase 2 目标达成：协议、host、socket、状态机、schema 迁移、界�
 | 真实数据打标后的可读性 | 已用演示库（临时库）验证界面，**用户真实浏览记录尚未打标**，四类占比是否好用要等实际跑一天。 |
 | 归一规则的边界 | `?t=120` 这类会归到同一页（预期）；但站点若把身份放在 fragment（`#/route`）里，会被抹掉后合并——目前未遇到，遇到再评估是否给特定站点保留 fragment。 |
 | 右键改分类的可用性 | 只在「页面 Top」与 Chrome 明细里各条页面提供了入口；网址排行行的域名级「批量设」未做（分类是 URL 级的，域名级批量会语义含糊）。 |
+
+---
+
+# Phase 3 — 看板、自记与设置（0.5.0 ~ 0.7.1）
+
+日期：2026-12-13　环境同上（macOS 14.4.1 arm64 + CLT，无 Xcode）。
+版本跨度较大，按功能块分别记录「做了什么 / 怎么验的 / 还没验什么」。
+
+## P3-4. 看板页（0.5.0 / 0.5.1 / 0.6.5）
+
+### 实现
+
+- 顶部 `Picker(.segmented)` 切「看板 / 明细 / 自记」，看板为默认页（`MainView.MainTab`）。
+- 四块内容：三张指标卡 + 分类环；24 小时活跃柱；应用 / 站点排行（按分类着色，灰 = 未分类）；
+  以所选日结束的近 7 天趋势（选中日高亮，点柱子切到那天）。
+- 分桶在 core `BoardStatistics`：`hourlyBuckets` 先按本地整点切已裁剪片段，余数补给小数最大的桶，
+  保证「24 根柱子之和 == 当日总时长」；`dailyBuckets` 对每天调同一个 `UsageStatistics.summary`。
+- 图表全自绘（`Shape` / `Canvas` / `GeometryReader`），**没有 Swift Charts、没有任何第三方包**；
+  分类配色抽到 `CategoryPalette`，明细页与网站排行改为转调它。
+- 0.5.1：`hoverHighlight()` 给行/条形画淡底色（`secondary.opacity(0.075)`，看板条形 0.06），
+  指针只在能点处变手型；地址复制/打开走 `URLActions`（只放行 http/https）。
+- 0.6.5：分类环拆成每段一个 `DonutArc`，几何与命中原在视图里的逻辑移到 core `CategoryRingLayout`
+  （`segments(summary:)` / `category(at:in:ringWidth:summary:)`），悬停段外移 3.5pt、其余 0.3 不透明，
+  环心换成该类的时长与名字，图例与环双向联动。`radiusOffset` 参与 `animatableData` 做插值。
+- 自测：59 → 63（小时分桶 3 项 + 7 天趋势 1 项）→ 85 → **91**（分类环几何与命中 6 项）。
+
+### 验证
+
+| 项 | 结果 |
+| --- | --- |
+| 截图 | `docs/images/ui-board.png`（默认 980×640，内容完整无滚动条）、`ui-board-hover.png` |
+| 数字一致性 | 看板排行与明细页完全一致（WorkBuddy 19m28s、Chrome 15m56s、notebook 4m27s） |
+| 对账 | 12-12 看板 57m44s == 明细 totalSeconds；与 SQL `sum(duration_seconds)=69m18s` 差 694s，正是 23:55 那段跨到次日、按日裁剪的部分（非 bug） |
+| 离屏渲染 | 悬停态无法在普通快照里体现，用临时补丁把某一行的 hover 置为真值截图后**立即还原并 grep 确认无残留** |
+
+## P3-5. 自记页（0.6.0 ~ 0.6.6）
+
+### 实现
+
+- schema **v5**：`diary_entry(id, start_at, end_at, label, created_at)`；与 `app_usage` 分开存、分开算，
+  自记不参与「今日总时长」与四类分类。
+- `DiaryStatistics.layout()`：短于 30 分钟的事件按 30 分钟渲染高度（`minimumVisualSeconds = 1800`），
+  用**渲染后区间**判重叠、按簇分列（`column` / `columnCount`），只缩窄真撞上的块。
+- 草稿状态放在 `AppModel.diaryDraft`（不在视图里，切页不销毁）；规则抽到 core `DiaryDraftPlanner`：
+  `seed`（切页时刻 / 当天最后一条续）→ `markStart` / `markEnd` 钉住，`startPinned` 后切页默认值失效。
+- 修改旧记录走 `Database.updateDiaryEntry`：**原地 UPDATE**，不换 id、不动 `created_at`；
+  独立 `DiaryEditorSheet`，显示「原先 13:00 – 15:18 · 2 小时 18 分」。
+- 时间轴悬停把起止时刻画在**块内两端**（ADR-027）：画在块外左侧会撞刻度区，并排块会压邻块。
+- 0.6.6：只有一行高的块改成「内容 · 时长」并排（内容 `layoutPriority(-1)` 可截断、时长 `fixedSize`），
+  20pt 宽余量不够时优先保时长。
+- 自测：63 → 72（v5 / 布局 / 草稿）→ 83（钉住与切页）→ 85（原地更新）→ 91。
+
+### 验证
+
+| 项 | 结果 |
+| --- | --- |
+| 截图 | `docs/images/ui-diary.png`（24 小时轴 + 并排块 + 下方列表）、`ui-diary-edit.png`（编辑弹窗） |
+| 重叠分列 | 自测覆盖同区间、部分重叠、三块叠一起三种情形；只缩窄撞上的块 |
+| 时长比例 | 62 分钟 vs 35 分钟块高度比 1.8:1（用户曾怀疑「一样长」，实际是 35 分钟块没画第二行，0.6.6 修） |
+| 草稿存活 | 切到看板再回自记，手工填的时刻与未提交内容都还在（`AppModel` 持有） |
+| 编辑弹窗截图 | sheet 不在主窗口渲染树里，临时让 `captureSnapshot` 遍历 `attachedSheet` / `NSApp.windows` 并铺不透明背景，事后还原 |
+
+## P3-6. 设置面板（0.7.0 / 0.7.1）
+
+### 实现
+
+- 独立小窗 `SettingsWindowController`（464×424），入口是主窗口右上齿轮与菜单栏「设置…」；
+  不用 SwiftUI `Settings` scene（项目是纯 AppKit 生命周期，ADR-001）。
+- 偏好只走 `UserDefaults`（`TimeTraceCore/SettingsStore.swift`，未知值回落 `stacked`），
+  `AppSettings` 是 app 层的 `ObservableObject`，`didSet` 落盘；改完主窗口立刻重排，不需重启。
+- 首个设置项「明细左栏排行」= `stacked`（默认）/ `tabs`；分段形态只在有网站数据时启用，
+  且不再重复画「按应用」「网站排行」大标题。
+- 0.7.1：截图进程写盘后 0.5 秒自动退出（ADR-031）；Chrome 行空态按「当天最早页面记录」说明原因。
+
+### 验证
+
+| 项 | 结果 |
+| --- | --- |
+| 截图 | `docs/images/ui-settings.png`（默认堆叠）、`ui-detail-tabs.png`（分段形态左栏） |
+| 持久化 | `defaults write … detailRankingLayout tabs` 后，**不设覆盖参数**启动，明细左栏读到分段形态 |
+| 脏值回落 | 自测覆盖：未知 rawValue → `stacked`；两个 defaults 域互不串味 |
+| 截图进程退出 | 带 `TIMETRACE_SNAPSHOT_PATH` 的实例写盘后自行结束，`open -a` 不再被接到临时库窗口上 |
+| 空态文案 | 12-12 22:59 那条 94s 的 Chrome 行，面板写明「在当天最早的标签页记录（23:25）之前」 |
+
+### 一次真实误判（已归档为 ADR-031）
+
+用户反馈「改完后明细里 Chrome 的 URL / 标题不见了」。查证结论：**数据没丢**。
+
+- `page_usage` 完好且持续新增；每段 Chrome 都有 `app_usage_id` 关联。
+- 用户看到的窗口开的是 `/tmp/tt-verify.sqlite3`（当日 03:41 复制的临时库），日期锁在 12 日；
+  正式实例 03:54 已正常退出，`meta.heartbeat_at` 停在 03:54。
+- 原因是验收截图进程漏杀、占了同 bundle id，`open -a 时迹` 被 LaunchServices 接到它身上。
+- 处理：截图进程用完即退 + 空态文案分原因；单实例守卫的「放行自动化运行」保持不变。
+
+## P3-7. 未验证 / 待观察
+
+| 项目 | 说明 |
+| --- | --- |
+| 悬停视觉 | 离屏快照拿不到真实指针，只有一张临时置真值的参考图；最终以用户实机观感为准 |
+| 自记与自动采集对账 | 两者目前各算各的，没有并排对账视图（已排进 ROADMAP） |
+| 长跨度自记 | 只验证了单日 24 小时轴；跨零点、跨天的自记没有入口也不支持 |
+| 6 分钟 vs 35 分钟块 | 最小高度 30 分钟，两者高度近似（23~27pt），只能看块里的数字区分 |
+| 设置项只有一项 | 闲置阈值、登录时启动、保留天数都还没做；面板没有「恢复默认」 |
+
+## P3-8. 结论
+
+Phase 3 前五项达成：能回答「今天学习/工作/娱乐各多久」（分类），能一眼看整体（看板），
+能自己补记「几点到几点做了什么」（自记），并且有了可持续加设置项的骨架（设置）。
+下一步是把**闲置阈值**做成可调（第一个真正影响采集行为的设置），再做自记对账与导出。

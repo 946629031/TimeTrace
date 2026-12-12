@@ -97,7 +97,8 @@ open -a "时迹"    # 运行安装副本；open TimeTrace.app 跑项目内副本
 
 - 每次收工：更新 `HANDOFF.md`（阶段、完成、未完成、已知 bug、最近测试、最近 commit、未提交变更、下一步）。
 - 架构/规则变化：在 `DECISIONS.md` 增加 ADR（编号递增），并同步 `docs/design.md`。
-- 用户可见变化：写 `CHANGELOG.md`。
+  新增表或 schema 迁移要补 `docs/design.md` §5 的 vN 小节，并同步 `README.md` 的「数据与隐私」表清单与版本号。
+- 用户可见变化：写 `CHANGELOG.md`；功能块做完后往 `REPORT.md` 追加一节（做了什么 / 怎么验的 / 还没验什么）。
 - 任务状态变化：勾选 `TASKS.md`，必要时调整 `ROADMAP.md`。
 - 改动构建方式/测试方式：同步 `README.md` 与 `AGENTS.md`。
 

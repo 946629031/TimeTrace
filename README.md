@@ -1,7 +1,8 @@
 # 时迹 TimeTrace
 
 本地优先的 macOS 前台应用时间记录器。Phase 1 记录前台 APP 使用时长、SQLite 本地持久化、今日/历史统计、菜单栏暂停与恢复;
-Phase 2 加入 **Chrome 标签页级记录**(URL/标题/域名/时长)与网站排行。
+Phase 2 加入 **Chrome 标签页级记录**(URL/标题/域名/时长)与网站排行;
+Phase 3 继续做「看得懂」: **页面与应用的分类**、**看板页**、**自记页**（自己记几点到几点在做什么）与**设置面板**。
 
 ![看板页](docs/images/ui-board.png)
 
@@ -233,8 +234,8 @@ node scripts/fake-native-client.mjs \
 - 日志：同目录 `timetrace.log`（只含应用切换/状态/错误，不含输入内容）
 - 标签页 socket：同目录 `timetrace-tabs.sock`（权限 0600，只在本机文件系统，不监听端口）
 - 表：`app_usage`、`monitor_session`、`meta`（Phase 1）；`page_usage`、`page_gap`（Phase 2）；
-  `page_category`、`app_category`（Phase 3，页面分类 + 应用分类）
-- schema 版本：`PRAGMA user_version = 4`，每次升级只新增表/列，老数据原样保留，
+  `page_category`、`app_category`（Phase 3，页面分类 + 应用分类）；`diary_entry`（Phase 3，自记）
+- schema 版本：`PRAGMA user_version = 5`，每次升级只新增表/列，老数据原样保留，
   `page_usage.url_key` 在启动时幂等回填
 - 时间统一 ISO8601 UTC 存储，展示时转本地时区；跨日查询用本地日界换算，不做字符串截断。
 - 隐私红线：不采集键鼠内容、不截图、不读页面正文、不联网上传。
@@ -254,10 +255,11 @@ Sources/TimeTraceNativeHost/ Chrome 拉起的 stdio host：origin 校验 + 帧�
 Sources/TimeTraceSelfTest/  自测执行器
 chrome-extension/           MV3 扩展（src/ 源码、dist/ 编译产物、README 说明）
 Resources/AppIcon.icns      app 图标（由脚本生成，已提交；缺失时构建会自动重画）
-scripts/                    验收脚本（假 Native Messaging 客户端）与图标生成（make-icon.sh）
+scripts/                    验收脚本（假 Native Messaging 客户端）与图标脚本（make-icon.sh / 矢量方案 / 去水印 / 裁图入画布）
 Tests/                      已移除（CLT 无 XCTest，见 ADR-009）
 docs/design.md              架构、状态机、数据库、时序
-docs/images/                真实界面截图（ui-board 看板页 / ui-detail 明细页 / ui-today 旧版明细 / ui-sites 网站排行 / ui-detail-tabs 左栏分段 / ui-settings 设置面板）
+docs/images/                真实界面截图（ui-board 看板 / ui-detail 明细 / ui-sites 网站排行 / ui-diary 自记 /
+                            ui-diary-edit 自记编辑弹窗 / ui-settings 设置 / ui-detail-tabs 左栏分段 / ui-today、ui-history 旧版）
 ```
 
 ## 文档
@@ -291,3 +293,16 @@ docs/images/                真实界面截图（ui-board 看板页 / ui-detail 
 - 标签页边界取自浏览器事件时间戳，与 App 收到时刻有几毫秒差；远小于 1 秒噪声阈值。
 - `install-host.sh` 写入的 host 路径优先指向 `/Applications/时迹.app`（未安装时退回项目内副本）。
 - 未安装的扩展不影响应用计时；这是刻意的降级设计。
+
+### Phase 3
+
+- **分类不做自动化**：App 不联网、不调模型，未打标的页面/应用一律算「未分类」；
+  打标要人（或人指挥的 coding agent）离线读库写入，契约见 `docs/classify.md`。
+- **自记与自动采集分开算**：`diary_entry` 不参与「今日总时长」与四类分类，
+  两者目前没有并排对账视图。
+- **自记块高不严格等于时长比例**：短于 30 分钟的事件按最小高度画（再矮放不下一行字），
+  悬停提示会注明；具体时长看块里的数字。
+- 自记只支持单日 24 小时轴，没有跨零点、跨天的记录形式。
+- **设置只有一项**（明细左栏排行形态）；闲置阈值仍固定 180 秒，登录时启动、保留天数未做。
+- 看板趋势只有 7 天窗口；分类环图例可悬停联动，但点击图例暂时没有行为。
+- 明细左栏在默认窗口高度下仍需滚动才能看完「页面 Top」与对账行，窗口不记忆尺寸。

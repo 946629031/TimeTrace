@@ -1,7 +1,8 @@
 # 时迹 TimeTrace — 设计文档
 
 本文描述实际实现, 不是设想. 对应代码: `Sources/TimeTraceCore`(逻辑) 与 `Sources/TimeTrace`(AppKit/SwiftUI 外壳).
-Phase 1 是前台应用计时, Phase 2 加入 Chrome 标签页级记录(见 §3.4 与 §4.6).
+Phase 1 是前台应用计时, Phase 2 加入 Chrome 标签页级记录(见 §3.4 与 §4.6),
+Phase 3 加入页面/应用分类、看板页、自记页与设置面板(见 §5.3 / §5.4).
 
 ## 1. 总体结构
 
@@ -47,17 +48,25 @@ AppModel.pageSummary ──▶ MainView 网站排行 + Chrome 明细展开
 | --- | --- | --- |
 | `MonitorEngine` | 前台/闲置/睡眠/暂停状态机, 决定何时开/封片段 | 数据库、时钟、日志 |
 | `WorkspaceMonitor` | 订阅 NSWorkspace、锁屏、会话通知; 5 秒轮询闲置秒数 | AppKit、CoreGraphics |
-| `TimeTraceDatabase` | 单连接 + 串行队列, schema v1/v2 迁移、读写/封口查询 | libsqlite3 |
+| `TimeTraceDatabase` | 单连接 + 串行队列, schema v1~v5 迁移、读写/封口查询 | libsqlite3 |
 | `UsageStatistics` | 按本地日裁剪、聚合、排序、占比 | Foundation |
 | `PageStatistics` | 页面/间隙裁剪、按 domain 聚合、与 Chrome 总时长对账 | Foundation |
+| `CategoryStatistics` | 全天四类合成(未分类减法兜底), 页面/应用两层不重叠 | Foundation |
+| `BoardStatistics` | 按小时/按天分桶并配平, 柱之和 == 当日总时长 | Foundation |
+| `DiaryStatistics` | 自记布局: 最小高度、按渲染区间分列 | Foundation |
+| `DiaryDraft` / `DiaryDraftPlanner` | 自记草稿与「切页默认 / 开始记录钉住」规则 | Foundation |
+| `CategoryRingLayout` | 分类环扇区几何与命中(缝内归最近段) | Foundation |
 | `TabMonitor` | 标签页状态机; 消费 `TabEvent`; 写 `page_usage`/`page_gap` | 数据库、引擎回调 |
 | `TabEventServer` | 本机 Unix socket 服务端, 逐行收 `TabEvent` | Darwin |
 | `NativeMessaging` | Chrome 长度前缀帧的编解码与长度上限 | Foundation |
 | `ChromeIntegration` | 扩展 ID / host 名 / socket 路径 / Chrome bundle 判定 | Foundation |
 | `DomainNormalizer` | host 归一(小写、去末尾点、去 `www.`)、只收 http/https | Foundation |
-| `AppModel` | UI 快照(2 秒), 暂停/翻页操作 | 引擎、数据库、Combine |
+| `AppModel` | UI 快照(2 秒)、暂停/翻页、自记草稿与记录操作 | 引擎、数据库、Combine |
 | `SettingsStore` | 偏好读写(UserDefaults), 未知值回落默认 | Foundation |
-| `MainView` | 今日/历史界面、网站排行、Chrome 明细展开 | SwiftUI + TimeTraceCore |
+| `MainView` | 三页(看板/明细/自记)与顶部切换、明细与网站排行 | SwiftUI + TimeTraceCore |
+| `BoardView` | 看板: 指标卡、分类环、24 小时柱、排行、7 天趋势 | SwiftUI + TimeTraceCore |
+| `DiaryView` / `DiaryEditorSheet` | 自记表单、24 小时轴、列表与编辑弹窗 | SwiftUI + TimeTraceCore |
+| `HoverSupport` / `URLButtons` | 悬停底色与指针; 地址复制/打开 | SwiftUI + AppKit |
 | `SettingsView` / `AppSettings` | 设置面板与偏好的可观察包装 | SwiftUI + Combine |
 | `MenuBarController` | 菜单栏常驻入口 | AppKit |
 | `MainWindowController` | 主窗口生命周期与激活策略 | AppKit + SwiftUI |
@@ -371,6 +380,60 @@ flowchart LR
 分类是**视图层标签**: `page_category` 改了, 历史数据立刻跟着变, 不需要重写 `page_usage`。
 运行时**不联网**, 打标契约见 `docs/classify.md`。
 
+### 5.3 schema v4（Phase 3：应用分类）
+
+```
+PRAGMA user_version = 4
+```
+
+```sql
+CREATE TABLE app_category (
+  app_key TEXT PRIMARY KEY,      -- bundle id, 或 name:<小写应用名>(无 bundle id 时)
+  category TEXT NOT NULL,        -- study | work | entertainment | unknown
+  source TEXT NOT NULL,          -- user(界面手改, 当前只有这一种)
+  updated_at TEXT NOT NULL
+);
+```
+
+分层规则: **Chrome 只吃页面分类**, 其它应用按 `app_category`; 两层时间不重叠。
+`CategoryStatistics.summary` 合成全天四类, **未分类用减法兜底**(总时长 − 学习 − 工作 − 娱乐),
+所以「四类之和 == 总时长」恒成立。页面分类之和超过 Chrome 时长时按比例压回, 不重复计时。
+
+### 5.4 schema v5（Phase 3：自记）
+
+```
+PRAGMA user_version = 5
+```
+
+```sql
+CREATE TABLE diary_entry (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  start_at TEXT NOT NULL,        -- 绝对时刻, ISO8601 UTC
+  end_at TEXT NOT NULL,
+  label TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX idx_diary_entry_start ON diary_entry(start_at);
+```
+
+自记是**人写的事实**, 与自动采集完全分开: 不参与 `app_usage` 汇总, 也不进四类分类。
+时间轴布局在 core `DiaryStatistics.layout()`: 短事件按 `minimumVisualSeconds = 1800` 撑高,
+再用**渲染后区间**判重叠并按簇分列 (`column` / `columnCount`), 只缩窄真撞上的块。
+草稿(`DiaryDraft`) 存在 `AppModel` 里而不是视图里, 切页不丢; 「开始记录 / 记录结束」把对应
+时刻钉住 (`startPinned` / `endPinned`), 之后切页的默认时刻不再覆盖。
+
+```mermaid
+flowchart LR
+    A["切换到自记页"] --> B["DiaryDraftPlanner.seed<br/>开始=此刻, 结束=+1h"]
+    C["点「开始记录」"] --> D["startPinned = true"]
+    B --> E["表单绑定 AppModel.diaryDraft"]
+    D --> E
+    E --> F["添加 → diary_entry 插入"]
+    G["右键「修改起止时间…」"] --> H["DiaryEditorSheet<br/>原地 UPDATE, id/created_at 不变"]
+    F --> I["DiaryStatistics.layout()<br/>24 小时轴 + 列表"]
+    H --> I
+```
+
 ## 6. 时长与时钟
 
 - 片段开始：墙钟 `Date` + 单调 `DispatchTime.uptimeNanoseconds`。
@@ -429,8 +492,14 @@ Chrome 与 App 之间只走本机 Unix domain socket(文件权限 0600), 不监�
 | --- | --- |
 | `Sources/TimeTraceCore/Support.swift` | AppIdentity、记录策略、状态枚举、时钟、时间格式、日志 |
 | `Sources/TimeTraceCore/SettingsStore.swift` | 偏好枚举与 UserDefaults 读写(ADR-030) |
-| `Sources/TimeTraceCore/Database.swift` | SQLite 封装、schema v1/v2 迁移、读写/封口查询 |
+| `Sources/TimeTraceCore/Database.swift` | SQLite 封装、schema v1~v5 迁移、读写/封口查询(含自记原地更新) |
 | `Sources/TimeTraceCore/Statistics.swift` | 日界裁剪、按应用聚合、明细行 |
+| `Sources/TimeTraceCore/BoardStatistics.swift` | 24 小时/按天分桶并配平 |
+| `Sources/TimeTraceCore/CategoryStatistics.swift` | 全天四类合成(减法兜底) |
+| `Sources/TimeTraceCore/PageCategory.swift` / `AppCategory.swift` | 分类枚举、打标清单与读写 |
+| `Sources/TimeTraceCore/CategoryRing.swift` | 分类环扇区几何与命中 |
+| `Sources/TimeTraceCore/DiaryStatistics.swift` | 自记布局(最小高度、重叠分列) |
+| `Sources/TimeTraceCore/DiaryDraft.swift` | 自记草稿与默认/钉住规则 |
 | `Sources/TimeTraceCore/MonitorEngine.swift` | 两个状态机与片段生命周期 |
 | `Sources/TimeTraceCore/TabEvent.swift` | 标签页事件结构与校验、页面判定、间隙原因 |
 | `Sources/TimeTraceCore/TabMonitor.swift` | 标签页状态机、与引擎状态对齐、崩溃封口 |
@@ -440,11 +509,17 @@ Chrome 与 App 之间只走本机 Unix domain socket(文件权限 0600), 不监�
 | `Sources/TimeTraceNativeHost/main.swift` | origin 校验、帧解析、转发到 socket |
 | `Sources/TimeTrace/TabEventServer.swift` | 本机 socket 服务端, 逐行收事件切主线程 |
 | `Sources/TimeTrace/WorkspaceMonitor.swift` | 系统通知与闲置轮询 |
-| `Sources/TimeTrace/AppModel.swift` | UI 快照(应用汇总 + 页面汇总)与操作 |
+| `Sources/TimeTrace/AppModel.swift` | UI 快照(应用汇总 + 页面汇总 + 自记草稿)与操作 |
 | `Sources/TimeTrace/AppSettings.swift` | 偏好的可观察包装, 改动即落盘 |
+| `Sources/TimeTrace/Views/MainView.swift` | 三页切换、明细与网站排行、Chrome 展开 |
+| `Sources/TimeTrace/Views/BoardView.swift` | 看板: 指标卡、分类环、24 小时柱、7 天趋势 |
+| `Sources/TimeTrace/Views/DiaryView.swift` | 自记表单、24 小时轴、块与列表 |
+| `Sources/TimeTrace/Views/DiaryEditorSheet.swift` | 改开始/结束/内容的弹窗 |
+| `Sources/TimeTrace/Views/CategoryPalette.swift` | 四类配色(三处共用) |
+| `Sources/TimeTrace/Views/HoverSupport.swift` | 悬停底色与指针管理 |
+| `Sources/TimeTrace/Views/URLButtons.swift` | 地址复制/打开 |
 | `Sources/TimeTrace/Views/SettingsView.swift` | 设置面板(目前只有明细左栏排行一节) |
 | `Sources/TimeTrace/SettingsWindowController.swift` | 设置小窗与 activationPolicy |
-| `Sources/TimeTrace/Views/MainView.swift` | 今日/历史界面、网站排行、Chrome 展开 |
 | `Sources/TimeTrace/MenuBarController.swift` | 菜单栏 |
 | `Sources/TimeTrace/MainWindowController.swift` | 窗口与 activationPolicy |
 | `Sources/TimeTrace/AppDelegate.swift` | 组装、测试钩子、退出 |
