@@ -1,0 +1,247 @@
+# 时迹 TimeTrace — 设计文档（Phase 1）
+
+本文描述实际实现，不是设想。对应代码：`Sources/TimeTraceCore`（逻辑）与 `Sources/TimeTrace`（AppKit/SwiftUI 外壳）。
+
+## 1. 总体结构
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│                        TimeTrace.app                        │
+│                                                             │
+│  NSWorkspace 通知 ─┐                                        │
+│  分布式锁屏通知   ─┼─▶ WorkspaceMonitor ──▶ MonitorEngine ──┼─▶ TimeTraceDatabase
+│  5s 闲置 Timer    ─┘        (事件翻译)        (状态机)      │      (SQLite/WAL)
+│                                                  │          │
+│                                          AppModel（2s 快照）│
+│                                            │        │       │
+│                                      SwiftUI 主窗口  菜单栏  │
+└─────────────────────────────────────────────────────────────┘
+```
+
+| 模块 | 职责 | 依赖 |
+| --- | --- | --- |
+| `MonitorEngine` | 前台/闲置/睡眠/暂停状态机，决定何时开/封片段 | 数据库、时钟、日志 |
+| `WorkspaceMonitor` | 订阅 NSWorkspace、锁屏、会话通知；5 秒轮询闲置秒数 | AppKit、CoreGraphics |
+| `TimeTraceDatabase` | 单连接 + 串行队列，schema/读写/封口查询 | libsqlite3 |
+| `UsageStatistics` | 按本地日裁剪、聚合、排序、占比 | Foundation |
+| `AppModel` | UI 快照（2 秒），暂停/翻页操作 | 引擎、数据库、Combine |
+| `MainView` | 今日/历史界面 | SwiftUI |
+| `MenuBarController` | 菜单栏常驻入口 | AppKit |
+| `MainWindowController` | 主窗口生命周期与激活策略 | AppKit + SwiftUI |
+| `AppDelegate` | 组装、测试钩子、退出清理 | AppKit |
+
+## 2. 线程与并发
+
+- `MonitorEngine`、`AppModel`、窗口/菜单栏均在 **主线程**；通知队列为 `.main`，Timer 加在主 RunLoop。
+- `TimeTraceDatabase` 内部是串行 `DispatchQueue`；UI 的同步查询很小（单日几十行），不会卡顿。
+- 数据库启用 WAL + `synchronous=NORMAL`：崩溃不损坏库，最坏丢失最后一笔未 checkpoint 的事务；恢复时由心跳封口兜底。
+- 引擎不是线程安全的，不允许从后台线程调用；如需后台化，先加串行队列。
+
+## 3. 两个状态机
+
+### 3.1 前台应用状态机（谁在被记录）
+
+状态只有两种“记录态”：
+
+- **有当前片段**：`openSegment = (db_id, app, startedAt, monoStart)`；
+- **无片段**：不记录。
+
+事件与动作：
+
+| 事件 | 动作 |
+| --- | --- |
+| 启动 `bootstrap` | 取当前前台应用；可记录则开片段 |
+| 激活通知（应用 A） | 若当前片段就是 A → 忽略（去重）；否则封口旧片段、开 A |
+| 激活通知（自身/系统 UI） | 封口当前片段，清空待记录应用（时迹自身不计入） |
+| 应用退出 | 若退出的是当前应用 → 立即封口 |
+| 暂停 / 睡眠 / 锁屏 | 封口当前片段 |
+| 恢复 / 唤醒 / 解锁 | 不立即记录，等下一次闲置轮询确认有输入后再开片段 |
+
+“待记录应用”`pendingApp` 始终跟随最新前台应用，即使当前不可记录；恢复时用它开新片段。
+
+### 3.2 闲置状态机
+
+- 每 5 秒调用 `CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: ~0)`。
+  `~0` 表示任意事件类型；**无需辅助功能权限**，读不到按键内容。
+- 阈值默认 180 秒；`idleSeconds >= threshold` 即进入闲置。
+- 进入闲置：把当前片段在 `now - idleSeconds` 处封口，时长 = 单调经过时间 − 已闲置时间（钳制 ≥ 0）。
+- 退出闲置：若允许记录，则用 `pendingApp` 开新片段。
+
+### 3.3 组合关系
+
+闲置与前台应用互相独立，组合出的四种情况：
+
+| 前台应用 | 闲置状态 | 结果 |
+| --- | --- | --- |
+| 有可记录应用 | 活动 | **记录**（正常路径） |
+| 有可记录应用 | 闲置 | 不记录，只更新 `pendingApp` |
+| 无可记录应用（自身/系统 UI/无） | 活动 | 不记录，且封口旧片段 |
+| 无可记录应用 | 闲置 | 不记录 |
+
+在此之上还有三个**覆盖状态**，优先级从高到低：
+
+```
+暂停（用户） > 睡眠 > 锁屏 > 闲置 > 运行
+```
+
+只要处于暂停/睡眠/锁屏，无论闲置与否都不记录；状态机保证封口只发生一次（`openSegment` 置 nil）。
+
+## 4. 关键时序
+
+### 4.1 应用切换
+
+```
+用户点 Chrome
+  └─ didActivateApplication(Chrome)
+       ├─ 与当前相同？→ 忽略（去重）
+       ├─ 封口 Safari：ended_at=now, duration=单调耗时（<1s 则删行）
+       └─ 插入 Chrome 开片段：started_at=now, ended_at=NULL, duration=0
+```
+
+### 4.2 闲置进入 / 恢复
+
+```
+t=0    Safari 开始
+t=230  轮询发现 idle=200s（阈值 180）
+       ├─ 以 t=30 封口 Safari，duration=30s
+       └─ 状态 → 闲置中
+t=240  用户回来，轮询 idle=1s
+       ├─ 状态 → 运行中
+       └─ 用 pendingApp 开新片段
+```
+
+### 4.3 睡眠 / 唤醒
+
+```
+willSleep → 封口当前片段（时长止于睡眠前一瞬）→ 睡眠中
+（睡眠期间没有任何写入）
+didWake   → 状态置为闲置，等待真实输入
+下一次轮询 idle < 阈值 → 用 pendingApp 开片段
+```
+
+真实合盖时 `didWake` 后系统可能已把闲置秒数清零；无论哪种情况，都不会把睡眠时间算进时长。
+
+### 4.4 崩溃 / 强杀恢复
+
+```
+运行中每 15s：UPDATE meta SET heartbeat_at=now（只写一行）
+运行中每次状态变化：立即写一次心跳
+
+下次启动 bootstrap：
+  1. 读 heartbeat_at（没有则退化为各行的 started_at）
+  2. 对每条 ended_at IS NULL 的记录：ended_at = min(heartbeat, now)，时长按墙钟差
+  3. 时长 <1s 的删行
+  4. 未结束的 monitor_session 统一封口，note="上次运行未正常退出，按最后心跳自动封口"
+  5. 清理 active_segment_id，开新会话
+```
+
+代价：崩溃最多丢失一个心跳间隔（默认 15 秒）。这是“不做按秒写库”与“尽量少丢数据”的折中。
+
+### 4.5 暂停 / 恢复
+
+```
+setPaused(true)  → 封口当前片段 → 状态：已暂停；记录 pauseStartedAt
+setPaused(false) → 累计 pausedSeconds → 若不在闲置/睡眠，则用 pendingApp 开片段
+```
+
+`monitor_session.paused_seconds` 在会话结束时写入，可用于 Phase 2 的“实际监控时长”统计。
+
+## 5. 数据库
+
+文件：`~/Library/Application Support/com.timetrace.TimeTrace/timetrace.sqlite3`（WAL 模式）
+
+```sql
+CREATE TABLE app_usage (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  app_name TEXT NOT NULL,
+  bundle_id TEXT,
+  started_at TEXT NOT NULL,      -- ISO8601 UTC，带毫秒，固定宽度
+  ended_at TEXT,                 -- NULL = 进行中
+  duration_seconds INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX idx_app_usage_started_at ON app_usage(started_at);
+
+CREATE TABLE monitor_session (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  started_at TEXT NOT NULL,
+  ended_at TEXT,
+  paused_seconds INTEGER NOT NULL DEFAULT 0,
+  note TEXT
+);
+
+CREATE TABLE meta (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+```
+
+`meta` 的 key：
+
+| key | 含义 |
+| --- | --- |
+| `heartbeat_at` | 最后心跳（ISO8601 UTC），崩溃封口依据 |
+| `active_segment_id` | 当前进行中片段 id，便于排错，空串表示无 |
+| `last_sleep_at` | 最近一次睡眠时间，排错用 |
+
+时间格式固定为 `yyyy-MM-dd'T'HH:mm:ss.SSS'Z'`（UTC），因此字符串比较等价于时间比较；
+跨日查询仍用 `DateInterval` + 本地日历换算，**不做字符串截断**。
+
+不提前建 Phase 2 的表；分类、目标、导出等需求出现时再迁移（`PRAGMA user_version` 已预留）。
+
+## 6. 时长与时钟
+
+- 片段开始：墙钟 `Date` + 单调 `DispatchTime.uptimeNanoseconds`。
+- 结束时长：
+  - 优先 `单调差`；
+  - 若墙钟差为负（系统时间回拨）→ 用单调差；
+  - 若单调差比墙钟差大 2 秒以上（单调时钟包含睡眠）→ 用墙钟差；
+  - 最终钳制 `max(0, …)`，**任何情况下不会出现负数时长**。
+- 展示与跨日裁剪用墙钟 `Date`，与存储的 UTC 字符串一致。
+- 睡眠前一定封口，因此不会产生跨睡眠的超长片段。
+
+## 7. 去重与噪声过滤
+
+1. **身份键**：优先 `bundle:<BundleID>`，缺失时 `name:<localizedName>`。
+2. 若激活的应用与当前开片段的应用键相同 → 直接忽略，不产生新行。
+3. 关闭片段时若有效时长 <1 秒 → 删除该行（快速 Alt-Tab 噪声），不写 0 秒记录。
+4. 闲置后恢复、暂停后恢复会开启**新**片段，即使应用没变——这是语义正确的拆分，不是重复。
+
+## 8. 记录范围策略
+
+- 记录：所有真实前台应用，包括 Finder/桌面（桌面操作就是 Finder 前台）。
+- 不记录：时迹自身、Dock、控制中心、通知中心、登录窗口、屏保引擎等系统 UI。
+- 理由：这些进程的前台时间不代表“使用某个应用”，且会造成统计自我污染。
+- 详见 `DECISIONS.md` ADR-005。
+
+## 9. 隐私
+
+- 只读取：前台应用身份、系统键鼠闲置秒数。
+- 不读取：按键内容、窗口标题、剪贴板、屏幕内容、网页。
+- 不申请：辅助功能、输入监控、录屏权限。
+- 不联网：工程中无网络请求代码。
+- 数据只写本地 Application Support。
+
+## 10. 错误处理与日志
+
+- 数据库打开失败：弹窗提示并退出，不静默降级。
+- 单条写失败：记 `ERROR` 日志，继续运行，不崩溃。
+- 日志：`timetrace.log`，超过 2MB 自动截断；同时写 stderr。
+- 退出路径：
+  - 菜单退出 / SIGTERM / SIGINT → `applicationWillTerminate` → 封口、结束会话、checkpoint。
+  - SIGKILL → 下次启动心跳封口。
+
+## 11. 文件职责
+
+| 文件 | 内容 |
+| --- | --- |
+| `Sources/TimeTraceCore/Support.swift` | AppIdentity、记录策略、状态枚举、时钟、时间格式、日志 |
+| `Sources/TimeTraceCore/Database.swift` | SQLite 封装、表结构、读写/封口查询 |
+| `Sources/TimeTraceCore/Statistics.swift` | 日界裁剪、按应用聚合、明细行 |
+| `Sources/TimeTraceCore/MonitorEngine.swift` | 两个状态机与片段生命周期 |
+| `Sources/TimeTrace/WorkspaceMonitor.swift` | 系统通知与闲置轮询 |
+| `Sources/TimeTrace/AppModel.swift` | UI 快照与操作 |
+| `Sources/TimeTrace/Views/MainView.swift` | 今日/历史界面 |
+| `Sources/TimeTrace/MenuBarController.swift` | 菜单栏 |
+| `Sources/TimeTrace/MainWindowController.swift` | 窗口与 activationPolicy |
+| `Sources/TimeTrace/AppDelegate.swift` | 组装、测试钩子、退出 |

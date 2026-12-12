@@ -1,0 +1,65 @@
+# AGENTS.md — 接手时迹的必读说明
+
+面向后续接手本项目的 AI/人类开发者。**先读文档，再动代码；先跑测试，再提交。**
+
+## 1. 必读顺序
+
+1. `README.md` — 项目是什么、怎么构建/运行、数据在哪。
+2. `docs/design.md` — 架构、两个状态机、数据库、关键时序。
+3. `DECISIONS.md` — 为什么这么设计（别重复踩坑）。
+4. `HANDOFF.md` — 上一班做到哪、还没做什么。
+5. `TASKS.md` / `ROADMAP.md` — 当前任务与后续方向。
+
+## 2. 构建与测试
+
+```bash
+./build.sh                 # 产出 TimeTrace.app（release）
+CONFIG=debug ./build.sh    # debug 构建
+./test.sh                  # 24 个自测用例（必须全绿）
+open TimeTrace.app         # 运行
+```
+
+- 环境：macOS 14.4.1 + Command Line Tools，**没有 Xcode**。
+- **不要**尝试 `xcodebuild`、`.xcodeproj`、Interface Builder。
+- `swift test` 在本机不可用（CLT 不带 XCTest），别把 CI 写成 `swift test`。
+- 构建时出现的 `xcrun: error: unable to lookup item 'PlatformPath'` 是无害噪音，来自 SwiftPM 探测 XCTest。
+
+## 3. 代码规范
+
+- Swift 5.10，deployment target **14.0**；不得使用 macOS 15 / 26 才引入的 API。
+- 不引入第三方 Swift 包；SQLite 用系统 `libsqlite3`（`import SQLite3`）。
+- 核心逻辑放 `TimeTraceCore`，不 import AppKit/SwiftUI，保证可被自测执行器直接调用。
+- `MonitorEngine` 是**单线程/主线程**对象，不要跨线程调用；数据库自身有串行队列。
+- 时间：业务时长用单调时钟（`DispatchTime`），墙钟只做展示/跨日裁剪，并对回拨做钳制。
+- 写库：只在状态变化时写 `app_usage`；唯一周期写入是 `meta` 心跳（默认 15 秒，单行）。
+  **禁止按秒写业务表。**
+- 资源：新增通知/定时器必须在 stop/deinit 里移除；监听注册要幂等（`started` 标志）。
+- UI 文案用中文，原生控件优先，不做管理后台式设计。
+
+## 4. 红线（不可协商）
+
+- 不采集键盘/鼠标内容，不截图，不读取网页/窗口标题。
+- 不联网上传任何数据；无网络代码。
+- 数据库只存 APP 名称、BundleID、时间、时长，以及心跳/会话元信息。
+- 不申请辅助功能/输入监控/录屏权限。
+
+## 5. 文档更新规则
+
+- 每次收工：更新 `HANDOFF.md`（阶段、完成、未完成、已知 bug、最近测试、最近 commit、未提交变更、下一步）。
+- 架构/规则变化：在 `DECISIONS.md` 增加 ADR（编号递增），并同步 `docs/design.md`。
+- 用户可见变化：写 `CHANGELOG.md`。
+- 任务状态变化：勾选 `TASKS.md`，必要时调整 `ROADMAP.md`。
+- 改动构建方式/测试方式：同步 `README.md` 与 `AGENTS.md`。
+
+## 6. 提交规范
+
+- 小步提交，信息说清“做了什么”，例如 `feat(core): ...`、`fix(app): ...`、`docs: ...`。
+- 提交前必须：`./test.sh` 全绿 + `./build.sh` 成功。
+- 不提交 `.build/`、`TimeTrace.app`、`*.sqlite3`、日志。
+- 不把测试数据写进真实数据库；验收用 `TIMETRACE_DB_PATH`。
+
+## 7. 验收注意
+
+- “编译通过”不等于完成：必须实际启动、切换应用、查库（见 `REPORT.md` 的 10 项）。
+- 无法验证的项必须写「未验证」并说明原因，禁止编造结果。
+- 真实合盖睡眠无法自动化测试时，用测试钩子模拟并在报告里注明。
