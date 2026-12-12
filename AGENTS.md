@@ -25,6 +25,9 @@ open -a "时迹"    # 运行安装副本；open TimeTrace.app 跑项目内副本
 - 两份副本同 bundle id/数据库/socket，靠**单实例守卫**保证不会双写（见 DECISIONS ADR-019）。
   改启动逻辑时别把守卫放到 `NSApplication` 跑起来之后，也别取消测试环境变量放行，
   否则自动化验收（截图/注入）全会被自己挡住。
+- 行的悬停反馈用 `hoverHighlight()`（`Views/HoverSupport.swift`），别自己写 `onHover` +
+  `NSCursor.push`：指针有 `depth` 计数与 `onDisappear` 兜底，手写容易漏 pop 把手型卡住。
+  只有真能点的地方才 `pointer: true`。地址的复制/打开统一走 `URLActions`（`Views/URLButtons.swift`）。
 - 界面分两页（`MainView.MainTab`）：**看板**（`Views/BoardView.swift`，默认页，图表自绘）
   与**明细**（原左右栏布局）。加界面时先确认放在哪一页，别把统计口径再写一套——
   分桶用 `BoardStatistics`，分类配色用 `CategoryPalette`（见 ADR-022）。

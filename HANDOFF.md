@@ -1,12 +1,13 @@
 # HANDOFF — 收工记录
 
-更新时间: 2026-12-13 01:20 (看板页 v0.5.0)
+更新时间: 2026-12-13 01:30 (悬停反馈与地址操作 v0.5.1)
 
 ## 当前阶段
 
 **Phase 2 (Chrome 标签页记录) 已真实跑通**; **Phase 3 第一项「页面分类」已实现并验收 (v0.3.0)**;
 **v0.3.1 解决「App 在应用列表里找不到」**; **v0.4.0 让明细每一行都能右键分类, 并给出全天四类汇总**;
-**v0.4.1 补上 app 图标**; **v0.5.0 加看板页** (顶部左上角「看板 / 明细」切换, 看板为默认页)。
+**v0.4.1 补上 app 图标**; **v0.5.0 加看板页** (顶部左上角「看板 / 明细」切换, 看板为默认页);
+**v0.5.1 补悬停反馈, 并让 Chrome 标签页地址可复制/可打开**。
 下一个建议: 偏好设置窗口 (含"登录时启动") → 看板加 30 天视图/时间线 → CSV 导出。
 
 ## 本次完成
@@ -60,6 +61,11 @@
 - 分类配色抽 `CategoryPalette`, 明细 / 网站排行 / 看板共用; 前两者改成转调它.
 - 自测 59 → **63** (小时分桶 3 项: 跨小时按比例 / 跨日裁剪 / 进行中收口; 7 天趋势 1 项).
 - 截图: `docs/images/ui-board.png` (看板, 980×640 默认窗口) + `docs/images/ui-detail.png` (带标签的明细页).
+- 悬停与地址 v0.5.1 (ADR-023): `Views/HoverSupport.swift` 的 `hoverHighlight()` 加 padding 画底色
+  再减回去, 布局不动; 指针只在能点的地方变手型, 带 `depth` 计数与 `onDisappear` 兜底.
+  左栏三类行 / 看板条形如实反馈; 近 7 天柱子改成按钮, 点一下切到那天.
+  地址操作 `URLActions` (`Views/URLButtons.swift`): 复制写 NSPasteboard 并对勾 1.2s,
+  打开走 `NSWorkspace` 且只放行 http/https; 右键菜单同步这两项; 面板背景改成铺满整列.
 - 验证: `NSWorkspace.icon(forFile:)` 取到的 reps 含 16～1024 全套, 渲染出来的就是自绘时钟图标;
   `plist CFBundleIconFile = AppIcon`, 安装副本 `Resources/AppIcon.icns` 906636 字节.
 
@@ -82,13 +88,13 @@
 - 扩展 service worker 回收后的补发未在真实 Chrome 中观察。
 - Chrome 多窗口 / beta / canary 未实机验证。
 - 聚焦搜索可能同时命中 `/Applications` 与项目内两份 `TimeTrace.app`; 启动台里只有一个, 点哪个都落到同一实例。
-- 应用当前从 `/Applications/时迹.app` 以 0.4.1 运行 (pid 4502), 数据仍写同一个库 (`user_version=4`)。
+- 应用当前从 `/Applications/时迹.app` 以 0.5.1 运行 (pid 27084), 数据仍写同一个库 (`user_version=4`)。
 - 尚无"登录时自动启动": 未开机的时段没有记录, 建议随偏好设置窗口一起做 (LaunchAgent / SMAppService)。
 
 ## 最近测试结果
 
 ```
-./test.sh   → 总计：59 个用例，通过 59，失败 0
+./test.sh   → 总计：63 个用例，通过 63，失败 0
 ./build.sh  → ==> 构建产物：.../TimeTrace.app（ad-hoc codesign 完成）
               ==> 安装到 /Applications/时迹.app
 ```
@@ -111,11 +117,16 @@
 | 看板截图 | 默认 980×640 窗口, 内容完整无滚动条; 应用/站点排行与明细页数字一致 (WorkBuddy 19m28s、Chrome 15m56s、notebook 4m27s) |
 | 看板对账 | 12-12 看板 57m44s == 明细 totalSeconds; 与 SQL `sum(duration_seconds)=69m18s` 差 694s, 正是 WorkBuddy 23:55 那段跨到 12-13 的部分 (已按日裁剪, 非 bug) |
 | 明细页未受影响 | 临时把默认页改成 `.detail` 截图确认: 左栏排行、右栏表格、行内分类标签都在, 之后再改回 `.board` |
+| 标签页地址按钮 | 临时选中一条带页面的 Chrome 段截图: 面板铺满整列, 地址后是复制图标(带描边)与「打开」胶囊, 无重叠/越界 |
+| 悬停反馈 | 行底色走 `Color.secondary.opacity(0.075)`(看板条形 0.06); 悬停视觉无法在离屏快照里体现, 以代码路径 + 用户实机为准 |
 
 ## 最近 commit
 
 ```
-(v0.5.0 待提交)
+a9f4bf9 docs: v0.5.0 看板页、ADR-022 与截图
+e1e80e5 feat(ui): 看板页与顶部看板/明细切换
+43696b9 feat(core): 看板分桶（按小时/按天）与自测
+(v0.5.1 待提交)
 2436c5c docs: v0.4.1 应用图标与 ADR-021
 3fc99b8 feat(build): 自绘 app 图标（矢量脚本生成 icns）并装配进 bundle
 e8395d4 docs: v0.4.0 两层分类、ADR-020 与重拍截图
@@ -144,11 +155,10 @@ a3ba57f feat(core): 标签页事件协议、schema v2 与页面记录模型
 
 ## 未提交变更
 
-v0.5.0: `Sources/TimeTraceCore/BoardStatistics.swift`(新) / `Sources/TimeTrace/Views/BoardView.swift`(新) /
-`Sources/TimeTrace/Views/CategoryPalette.swift`(新) / `Sources/TimeTrace/AppModel.swift` /
-`Sources/TimeTrace/Views/MainView.swift` / `Sources/TimeTraceSelfTest/BoardTests.swift`(新) /
-`Sources/TimeTraceSelfTest/main.swift` / `build.sh`(0.5.0) / `docs/images/ui-board.png` 与 `ui-detail.png`(新) /
-README / AGENTS / TASKS / CHANGELOG / DECISIONS(ADR-022) / HANDOFF。
+v0.5.1: `Sources/TimeTrace/Views/HoverSupport.swift`(新) / `Sources/TimeTrace/Views/URLButtons.swift`(新) /
+`Sources/TimeTrace/Views/MainView.swift` / `Sources/TimeTrace/Views/BoardView.swift` /
+`docs/images/ui-detail.png`(重拍) / `build.sh`(0.5.1) /
+README / AGENTS / TASKS / CHANGELOG / DECISIONS(ADR-023) / HANDOFF。
 
 ## 下一步具体操作
 
