@@ -170,4 +170,82 @@ func runCategoryTests(_ t: TestHarness) {
         t.equal(try db.diaryEntries(overlapping: DateInterval(start: Date().addingTimeInterval(-86400),
                                                              duration: 86400 * 3)).count, 1)
     }
+
+    // MARK: 分类环(悬停高亮)
+
+    let quarter = CategorySummary(totalSeconds: 3600,
+                                  seconds: [.study: 900, .work: 900,
+                                            .entertainment: 900, .unknown: 900])
+
+    /// 与 core 同一套角度: 0 度在 3 点方向, 顺时针为正, 所以 -90 在正上方.
+    func point(angle: Double, radius: Double, size: Double = 90) -> CGPoint {
+        let radians = angle * .pi / 180
+        return CGPoint(x: size / 2 + cos(radians) * radius,
+                       y: size / 2 + sin(radians) * radius)
+    }
+
+    t.test("分类环: 四等分切成四段, 首段从正上方起, 相邻留缝") {
+        let segments = CategoryRingLayout.segments(summary: quarter)
+        t.equal(segments.count, 4)
+        t.equal(segments.first?.category, .study)
+        t.equal(segments.first!.startDegrees, -90 + 0.6, "从正上方略过缝隙开始")
+        t.equal(segments.last!.endDegrees, 270 - 0.6, "绕完一圈回到正上方前收住")
+        t.equal(segments.map(\.sweepDegrees).allSatisfy { abs($0 - (90 - 1.2)) < 0.001 }, true)
+    }
+
+    t.test("分类环: 没有时长的分类不占扇区") {
+        let summary = CategorySummary(totalSeconds: 600, seconds: [.work: 600])
+        let segments = CategoryRingLayout.segments(summary: summary)
+        t.equal(segments.count, 1)
+        t.equal(segments.first?.category, .work)
+        t.equal(segments.first!.sweepDegrees, 360, "只有一类时不留缝, 整圈都是它")
+    }
+
+    t.test("分类环: 命中判定与扇区一致(正上方 → 第一类, 3 点 → 第二类)") {
+        let hit: (Double) -> PageCategory? = { degrees in
+            CategoryRingLayout.category(at: point(angle: degrees, radius: 33),
+                                        in: CGSize(width: 90, height: 90),
+                                        ringWidth: 12,
+                                        summary: quarter)
+        }
+        t.equal(hit(-89), .study, "正上方稍微顺时针一点就是第一类")
+        t.equal(hit(-45), .study, "第一段的中段")
+        t.equal(hit(45), .work, "3 点方向属于第二类")
+        t.equal(hit(135), .entertainment, "6 点方向一带是第三类")
+        t.equal(hit(225), .unknown, "9 点方向一带是第四类")
+    }
+
+    t.test("分类环: 落在两段之间的缝里, 归给最近的一段而不是消失") {
+        let size = CGSize(width: 90, height: 90)
+        let hit: (Double) -> PageCategory? = { angle in
+            CategoryRingLayout.category(at: point(angle: angle, radius: 33),
+                                        in: size, ringWidth: 12, summary: quarter)
+        }
+        // 四等分时缝在 0 / 90 / 180 度附近: study 结束于 -0.6, work 从 0.6 开始
+        t.equal(hit(0), .study, "正 3 点方向恰在缝上, 归给前一段(距离相等取靠前的)")
+        t.equal(hit(91), .entertainment, "偏下一点就该是第三类了")
+        t.equal(hit(-1), .study, "缝左侧仍是第一类")
+        t.equal(hit(1), .work, "缝右侧已是第二类")
+    }
+
+    t.test("分类环: 中心文字区与外侧底环都不算命中") {
+        let size = CGSize(width: 90, height: 90)
+        let center = CGPoint(x: 45, y: 45)
+        t.equal(CategoryRingLayout.category(at: center, in: size, ringWidth: 12,
+                                            summary: quarter), nil, "圆心是文字, 不属于任何一类")
+        let inner = point(angle: -89, radius: 20, size: 90)
+        t.equal(CategoryRingLayout.category(at: inner, in: size, ringWidth: 12,
+                                            summary: quarter), nil, "环内圈的空白不算")
+        let outer = point(angle: -89, radius: 43, size: 90)
+        t.equal(CategoryRingLayout.category(at: outer, in: size, ringWidth: 12,
+                                            summary: quarter), nil, "外圈底环的托不算")
+    }
+
+    t.test("分类环: 空数据没有扇区, 也不会命中") {
+        t.equal(CategoryRingLayout.segments(summary: .empty).isEmpty, true)
+        t.equal(CategoryRingLayout.category(at: point(angle: -89, radius: 33),
+                                            in: CGSize(width: 90, height: 90),
+                                            ringWidth: 12,
+                                            summary: .empty), nil)
+    }
 }

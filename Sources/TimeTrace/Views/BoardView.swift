@@ -8,6 +8,9 @@ import TimeTraceCore
 struct BoardView: View {
     @ObservedObject var model: AppModel
 
+    /// 分类环当前被指到的分类. 环上扇区和右侧图例行共用这一份状态, 互相点亮.
+    @State private var hoveredCategory: PageCategory?
+
     var body: some View {
         ScrollView {
             VStack(spacing: 12) {
@@ -73,60 +76,12 @@ struct BoardView: View {
 
     private var categoryCard: some View {
         HStack(spacing: 14) {
-            ZStack {
-                Circle()
-                    .stroke(Color.secondary.opacity(0.14), lineWidth: 12)
-                    .padding(6)
+            categoryRing
+                .frame(width: ringSize, height: ringSize)
 
-                Canvas { context, size in
-                    let center = CGPoint(x: size.width / 2, y: size.height / 2)
-                    let radius = min(size.width, size.height) / 2 - 12
-                    var startDegrees = -90.0
-
-                    for category in PageCategory.allCases {
-                        let fraction = model.categorySummary.fraction(in: category)
-                        guard fraction > 0 else { continue }
-                        let sweep = max(0, fraction * 360 - 1.2)
-                        guard sweep > 0 else { continue }
-                        var path = Path()
-                        path.addArc(center: center, radius: radius,
-                                    startAngle: .degrees(startDegrees + 0.6),
-                                    endAngle: .degrees(startDegrees + 0.6 + sweep),
-                                    clockwise: false)
-                        context.stroke(path,
-                                       with: .color(CategoryPalette.color(category)),
-                                       style: StrokeStyle(lineWidth: 12, lineCap: .butt))
-                        startDegrees += fraction * 360
-                    }
-                }
-
-                VStack(spacing: 1) {
-                    Text(shortTotal)
-                        .font(.system(size: 16, weight: .semibold, design: .rounded))
-                        .monospacedDigit()
-                    Text("已记录")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .frame(width: 90, height: 90)
-
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
                 ForEach(PageCategory.allCases, id: \.self) { category in
-                    HStack(spacing: 6) {
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(CategoryPalette.color(category))
-                            .frame(width: 8, height: 8)
-                        Text(category.displayName)
-                            .foregroundStyle(.secondary)
-                        Spacer(minLength: 6)
-                        Text(model.categorySummary.seconds(in: category) > 0
-                             ? DurationFormat.human(model.categorySummary.seconds(in: category))
-                             : "—")
-                            .monospacedDigit()
-                            .foregroundStyle(.primary)
-                    }
-                    .font(.caption)
+                    legendRow(category)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -135,14 +90,144 @@ struct BoardView: View {
         .padding(.vertical, 10)
         .frame(maxHeight: .infinity)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.09)))
+        .onChange(of: model.selectedDate) { _, _ in
+            // 换了一天, 旧的高亮指向的扇区可能已经不存在了
+            hoveredCategory = nil
+        }
     }
 
-    private var shortTotal: String {
-        let seconds = model.summary.totalSeconds
+    /// 分类环. 扇区各自是一个 `Shape`, 悬停时单独外移, 因此不能用 `Canvas` 一笔画完.
+    private var categoryRing: some View {
+        ZStack {
+            // 底环: 比彩色环大一圈, 起「托」的作用
+            Circle()
+                .stroke(Color.secondary.opacity(0.14), lineWidth: ringWidth)
+                .padding(6)
+
+            ForEach(ringSegments) { segment in
+                let isActive = segment.category == activeCategory
+                DonutArc(startDegrees: segment.startDegrees,
+                         endDegrees: segment.endDegrees,
+                         radiusOffset: isActive ? ringLift : 0)
+                    .stroke(CategoryPalette.color(segment.category),
+                            style: StrokeStyle(lineWidth: ringWidth, lineCap: .butt))
+                    .opacity(activeCategory == nil || isActive ? 1 : 0.3)
+            }
+
+            centerLabel
+        }
+        .contentShape(Circle())
+        .onContinuousHover { phase in
+            switch phase {
+            case .active(let point):
+                setHovered(categoryHit(at: point))
+            case .ended:
+                setHovered(nil)
+            }
+        }
+        .pointerOnHover()
+        .help(hoveredCategory.map { "\($0.displayName) \(DurationFormat.human(model.categorySummary.seconds(in: $0)))" }
+              ?? "把鼠标放到某一段上, 看这一类占了多少")
+    }
+
+    /// 中心文案: 平时是当天总量, 悬停时换成那一类自己的时长和名字.
+    private var centerLabel: some View {
+        VStack(spacing: 1) {
+            if let active = activeCategory {
+                Text(shortDuration(model.categorySummary.seconds(in: active)))
+                    .font(.system(size: 16, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.primary)
+                Text(active.displayName)
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(CategoryPalette.color(active))
+                    .lineLimit(1)
+            } else {
+                Text(shortTotal)
+                    .font(.system(size: 16, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                Text("已记录")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: ringSize - 2 * ringWidth - 8)
+        .allowsHitTesting(false)
+    }
+
+    private func legendRow(_ category: PageCategory) -> some View {
+        let seconds = model.categorySummary.seconds(in: category)
+        let isHighlighted = hoveredCategory == category
+        let isDimmed = hoveredCategory != nil && !isHighlighted
+
+        return HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(CategoryPalette.color(category))
+                .frame(width: 8, height: 8)
+                .opacity(isDimmed ? 0.4 : 1)
+            Text(category.displayName)
+                .foregroundStyle(isDimmed ? AnyShapeStyle(.tertiary) : AnyShapeStyle(.secondary))
+            Spacer(minLength: 6)
+            Text(seconds > 0 ? DurationFormat.human(seconds) : "—")
+                .monospacedDigit()
+                .foregroundStyle(isHighlighted ? AnyShapeStyle(.primary) : AnyShapeStyle(seconds > 0 ? .primary : .tertiary))
+                .fontWeight(isHighlighted ? .semibold : .regular)
+        }
+        .font(.caption)
+        .padding(.horizontal, 4)
+        .padding(.vertical, 1)
+        .background(
+            RoundedRectangle(cornerRadius: 4)
+                .fill(Color.secondary.opacity(isHighlighted ? 0.12 : 0))
+        )
+        .contentShape(Rectangle())
+        .onHover { inside in
+            setHovered(inside && seconds > 0 ? category : nil)
+        }
+    }
+
+    // MARK: 环的几何与命中
+
+    private var ringSize: CGFloat { 90 }
+    private var ringWidth: CGFloat { 12 }
+    /// 悬停时扇区沿半径外移的距离. 外移而不是加粗: 加粗会盖住相邻扇区之间的缝.
+    private var ringLift: CGFloat { 3.5 }
+
+    /// 有实际时长的那一类. 悬停到 0 秒的分类(图例里有、环上没有)时不动环.
+    private var activeCategory: PageCategory? {
+        guard let hovered = hoveredCategory,
+              model.categorySummary.seconds(in: hovered) > 0 else { return nil }
+        return hovered
+    }
+
+    private var ringSegments: [CategoryRingSegment] {
+        CategoryRingLayout.segments(summary: model.categorySummary)
+    }
+
+    /// 鼠标位置 → 落在哪一类. 判定规则在 core, 和扇区的切分共用同一套角度.
+    private func categoryHit(at point: CGPoint) -> PageCategory? {
+        CategoryRingLayout.category(at: point,
+                                    in: CGSize(width: ringSize, height: ringSize),
+                                    ringWidth: ringWidth,
+                                    summary: model.categorySummary)
+    }
+
+    private func setHovered(_ category: PageCategory?) {
+        guard hoveredCategory != category else { return }
+        withAnimation(.easeOut(duration: 0.14)) {
+            hoveredCategory = category
+        }
+    }
+
+    private func shortDuration(_ seconds: Int) -> String {
         guard seconds > 0 else { return "0m" }
         let hours = seconds / 3600
         let minutes = (seconds % 3600) / 60
         return hours > 0 ? "\(hours)h\(String(format: "%02d", minutes))" : "\(minutes)m"
+    }
+
+    private var shortTotal: String {
+        shortDuration(model.summary.totalSeconds)
     }
 
     // MARK: - 24 小时
@@ -423,5 +508,27 @@ private struct WeekBar: View {
     private var fillOpacity: Double {
         if isSelected { return 0.95 }
         return hovering ? 0.72 : 0.45
+    }
+}
+
+/// 环上的一段. 只有会动的量写进 `animatableData`, 悬停外移才有过渡而不是跳一下.
+private struct DonutArc: Shape {
+    let startDegrees: Double
+    let endDegrees: Double
+    var radiusOffset: CGFloat = 0
+
+    var animatableData: CGFloat {
+        get { radiusOffset }
+        set { radiusOffset = newValue }
+    }
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.addArc(center: CGPoint(x: rect.midX, y: rect.midY),
+                    radius: min(rect.width, rect.height) / 2 - 12 + radiusOffset,
+                    startAngle: .degrees(startDegrees),
+                    endAngle: .degrees(endDegrees),
+                    clockwise: false)
+        return path
     }
 }
