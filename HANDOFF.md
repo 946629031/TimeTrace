@@ -56,8 +56,19 @@ Phase 1 (应用时长) 已稳定, 不要回退。
 
 ## 最近 commit
 
-上一轮是占位提交 `739c824 temp: deepseek 额度用完了，现在切换 coding agent`(包含 Phase 2 全部代码)。
-本轮把它拆成了按层的小步提交, 见 `git log --oneline`。
+上一轮留下的是占位提交 `739c824 temp: deepseek 额度用完了，现在切换 coding agent`（含 Phase 2 全部代码）。
+本轮把它拆成按层的小步提交（每个提交都单独验证过可编译）：
+
+```
+3d55c15 docs: Phase 2 文档、验收报告与网站排行截图
+c8f0d7f feat(extension): Chrome MV3 标签页上报扩展
+3106046 feat(app): 接入标签页监控、网站排行与闲置测试钩子
+01ce7b9 feat(host): Chrome Native Messaging host 与本机 socket 服务端
+5e1c58b feat(core): 标签页状态机、Native Messaging 编解码与自测
+a3ba57f feat(core): 标签页事件协议、schema v2 与页面记录模型
+163fce3 docs: Phase 2 开发规格（Chrome 标签页追踪）
+3ea4c03 chore: 忽略 Chrome 扩展的 node_modules 与私钥
+```
 
 ## 未提交变更
 
