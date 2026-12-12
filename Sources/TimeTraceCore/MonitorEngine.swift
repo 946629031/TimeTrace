@@ -1,0 +1,400 @@
+import Foundation
+
+/// 监控核心状态机。
+///
+/// 设计要点（详见 docs/design.md）：
+/// - **前台应用状态机**与**闲置状态机**互相独立，只在"是否可以记录"这一层汇合。
+/// - 只有状态变化才写 app_usage；唯一的周期写入是 meta 心跳（默认 15 秒一次，单行），
+///   用于崩溃后封口，绝不按秒写业务表。
+/// - 时长优先用单调时钟，墙钟只用于展示与跨日裁剪，并对墙钟回拨/睡眠跳变做钳制。
+/// - 本类在主线程/单线程使用（AppKit 通知 + 一个 5 秒 Timer），内部不再加锁。
+public final class MonitorEngine {
+    // 对外只读状态
+    public private(set) var status: MonitorStatus = .running
+    public private(set) var currentApp: AppIdentity?
+    public private(set) var lastIdleSeconds: Double = 0
+    public private(set) var isRunning = false
+
+    public let idleThreshold: Double
+    public let heartbeatInterval: Double
+
+    private struct OpenSegment {
+        let id: Int64
+        let app: AppIdentity
+        let startedAt: Date
+        let monoStart: UInt64
+    }
+
+    private let database: TimeTraceDatabase
+    private let clock: TimeSource
+    private let logger: FileLogger?
+
+    private var openSegment: OpenSegment?
+    private var pendingApp: AppIdentity?
+    private var userPaused = false
+    private var idle = false
+    private var asleep = false
+    private var locked = false
+
+    private var sessionID: Int64?
+    private var accumulatedPausedSeconds: Int = 0
+    private var pauseStartedAt: Date?
+    private var lastHeartbeatAt: Date = .distantPast
+
+    public init(database: TimeTraceDatabase,
+                clock: TimeSource = SystemTimeSource(),
+                idleThreshold: Double = 180,
+                heartbeatInterval: Double = 15,
+                logger: FileLogger? = nil) {
+        self.database = database
+        self.clock = clock
+        self.idleThreshold = max(1, idleThreshold)
+        self.heartbeatInterval = max(1, heartbeatInterval)
+        self.logger = logger
+    }
+
+    // MARK: - 生命周期
+
+    /// 启动：封口上次异常退出的记录，开一个新的 monitor_session，并立即尝试记录当前前台应用。
+    public func bootstrap(frontmost: AppIdentity?, idleSeconds: Double) {
+        guard !isRunning else { return }
+        let now = clock.now
+        sealOrphans(now: now)
+
+        do {
+            sessionID = try database.startMonitorSession(at: now)
+        } catch {
+            log("创建 monitor_session 失败：\(error)", tag: "ERROR")
+        }
+
+        isRunning = true
+        lastIdleSeconds = idleSeconds
+        idle = idleSeconds >= idleThreshold
+        pendingApp = recordable(frontmost)
+        writeHeartbeat(now)
+        recompute()
+        if !idle { startSegmentIfPossible() }
+        log("监控启动：前台=\(frontmost?.name ?? "无")，闲置=\(String(format: "%.1f", idleSeconds))s，阈值=\(Int(idleThreshold))s")
+    }
+
+    /// 正常退出：结束当前片段、结束会话、刷新 WAL。
+    public func shutdown() {
+        guard isRunning else { return }
+        let now = clock.now
+        closeCurrent(at: now, reason: "quit")
+        if let pauseStartedAt {
+            accumulatedPausedSeconds += Int(max(0, now.timeIntervalSince(pauseStartedAt)).rounded())
+            self.pauseStartedAt = nil
+        }
+        if let sessionID {
+            do {
+                try database.finishMonitorSession(id: sessionID,
+                                                  at: now,
+                                                  pausedSeconds: accumulatedPausedSeconds,
+                                                  note: "正常退出")
+            } catch {
+                log("结束 monitor_session 失败：\(error)", tag: "ERROR")
+            }
+        }
+        sessionID = nil
+        isRunning = false
+        try? database.setMeta("active_segment_id", "")
+        writeHeartbeat(now)
+        database.checkpoint()
+        log("监控已停止（正常退出）")
+    }
+
+    // MARK: - 前台应用状态机
+
+    /// NSWorkspace 激活通知入口。传入 nil 表示"没有可记录的前台应用"。
+    public func noteFrontmost(_ app: AppIdentity?) {
+        guard isRunning else { return }
+        let recordableApp = recordable(app)
+
+        // 不可记录状态（暂停/闲置/睡眠/锁屏）下只更新"待恢复后再记"的应用，
+        // 绝不写库；同时如果当前有未结束片段（例如刚进入锁屏），先结束它。
+        guard canRecordNow else {
+            if openSegment != nil {
+                closeCurrent(at: clock.now, reason: "state-change")
+            }
+            pendingApp = recordableApp
+            return
+        }
+
+        guard let recordableApp else {
+            pendingApp = nil
+            if openSegment != nil {
+                closeCurrent(at: clock.now, reason: "ignored-app")
+            }
+            return
+        }
+
+        pendingApp = recordableApp
+
+        // 去重：同一个应用连续收到激活通知（AppKit 偶尔会重复发），不产生新行。
+        if let current = openSegment, current.app.key == recordableApp.key {
+            return
+        }
+
+        closeCurrent(at: clock.now, reason: "switch")
+        startSegment(recordableApp)
+    }
+
+    /// 应用退出：如果退出的正是当前记录的应用，立即封口，避免时长继续膨胀。
+    public func noteTerminated(_ app: AppIdentity) {
+        guard isRunning, let current = openSegment, current.app.key == app.key else { return }
+        closeCurrent(at: clock.now, reason: "terminated")
+        if pendingApp?.key == app.key { pendingApp = nil }
+    }
+
+    // MARK: - 闲置状态机
+
+    /// 5 秒 Timer 调用，只影响内存状态；`idleSeconds` 来自 CGEventSource。
+    public func tick(idleSeconds: Double) {
+        guard isRunning else { return }
+        lastIdleSeconds = idleSeconds
+        let shouldIdle = idleSeconds >= idleThreshold
+
+        if shouldIdle != idle {
+            idle = shouldIdle
+            if idle {
+                // 闲置起点 = 现在 - 已闲置秒数；把片段在闲置起点封口，
+                // 只把真实操作时间计入有效时长。
+                if let segment = openSegment {
+                    let idleStart = clock.now.addingTimeInterval(-idleSeconds)
+                    let monoElapsed = monotonicElapsed(segment)
+                    let effective = max(0, monoElapsed - idleSeconds)
+                    closeCurrent(at: idleStart, duration: effective, reason: "idle")
+                }
+                log("进入闲置（已 \(Int(idleSeconds)) 秒无键鼠）")
+            } else {
+                log("恢复活动")
+            }
+            recompute()
+            if !idle { startSegmentIfPossible() }
+        }
+
+        heartbeatIfNeeded(now: clock.now)
+    }
+
+    // MARK: - 睡眠 / 唤醒 / 锁屏
+
+    public func beginSleep() {
+        guard isRunning, !asleep else { return }
+        asleep = true
+        closeCurrent(at: clock.now, reason: "sleep")
+        try? database.setMeta("last_sleep_at", Timestamp.string(from: clock.now))
+        writeHeartbeat(clock.now)
+        recompute()
+        log("系统睡眠：已封口当前片段")
+    }
+
+    public func endSleep() {
+        guard isRunning, asleep else { return }
+        asleep = false
+        // 唤醒后不立刻记录：必须等真实键鼠输入，避免把睡眠/唤醒过程算进使用时长。
+        idle = true
+        recompute()
+        log("系统唤醒：等待用户输入后恢复记录")
+    }
+
+    public func lockScreen() {
+        guard isRunning, !locked else { return }
+        locked = true
+        closeCurrent(at: clock.now, reason: "lock")
+        writeHeartbeat(clock.now)
+        recompute()
+        log("屏幕锁定：已封口当前片段")
+    }
+
+    public func unlockScreen() {
+        guard isRunning, locked else { return }
+        locked = false
+        idle = true
+        recompute()
+        log("屏幕解锁：等待用户输入后恢复记录")
+    }
+
+    // MARK: - 暂停 / 恢复
+
+    public func setPaused(_ paused: Bool) {
+        guard isRunning, paused != userPaused else { return }
+        let now = clock.now
+        if paused {
+            closeCurrent(at: now, reason: "pause")
+            userPaused = true
+            pauseStartedAt = now
+            log("用户暂停记录")
+        } else {
+            if let pauseStartedAt {
+                accumulatedPausedSeconds += Int(max(0, now.timeIntervalSince(pauseStartedAt)).rounded())
+            }
+            pauseStartedAt = nil
+            userPaused = false
+            log("用户恢复记录")
+        }
+        recompute()
+        if !paused { startSegmentIfPossible() }
+    }
+
+    public func togglePaused() {
+        setPaused(!userPaused)
+    }
+
+    public var isPaused: Bool { userPaused }
+
+    // MARK: - 实时数据
+
+    /// 当前片段已记录的秒数（仅内存读取，不写库）。
+    public var liveSeconds: Int {
+        guard let segment = openSegment else { return 0 }
+        return Int(estimatedDuration(segment, endingAt: clock.now).rounded())
+    }
+
+    // MARK: - 内部：片段管理
+
+    private var canRecordNow: Bool {
+        !userPaused && !asleep && !locked && !idle
+    }
+
+    private func recordable(_ app: AppIdentity?) -> AppIdentity? {
+        guard let app, AppPolicy.shouldRecord(app) else { return nil }
+        return app
+    }
+
+    private func startSegmentIfPossible() {
+        guard canRecordNow, let app = pendingApp else { return }
+        if let current = openSegment, current.app.key == app.key { return }
+        startSegment(app)
+    }
+
+    private func startSegment(_ app: AppIdentity) {
+        let now = clock.now
+        do {
+            let id = try database.insertOpenSegment(appName: app.name,
+                                                    bundleID: app.bundleID,
+                                                    startedAt: now,
+                                                    createdAt: now)
+            openSegment = OpenSegment(id: id, app: app, startedAt: now, monoStart: clock.uptimeNanoseconds)
+            currentApp = app
+            writeHeartbeat(now)
+            log("开始记录：\(app.name)（\(app.bundleID ?? "无 bundle id")）")
+        } catch {
+            log("写入开始记录失败：\(error)", tag: "ERROR")
+        }
+    }
+
+    @discardableResult
+    private func closeCurrent(at endWall: Date,
+                              duration explicitDuration: TimeInterval? = nil,
+                              reason: String) -> Bool {
+        guard let segment = openSegment else { return false }
+        openSegment = nil
+        currentApp = nil
+
+        // 时长用未钳制的 endWall 估算：即使墙钟回拨，单调时钟仍然可信。
+        let end = max(endWall, segment.startedAt)
+        let seconds = max(0, explicitDuration ?? estimatedDuration(segment, endingAt: endWall))
+
+        do {
+            if seconds < 1 {
+                // 快速 Alt-Tab 产生的 <1 秒噪声行不入库，保证明细表可读。
+                try database.deleteSegment(id: segment.id)
+                log("丢弃 <1s 片段：\(segment.app.name)（\(reason)）")
+            } else {
+                try database.closeSegment(id: segment.id,
+                                          endedAt: end,
+                                          durationSeconds: Int(seconds.rounded()))
+                log("结束记录：\(segment.app.name) \(Int(seconds.rounded()))s（\(reason)）")
+            }
+        } catch {
+            log("结束记录失败：\(error)", tag: "ERROR")
+        }
+
+        writeHeartbeat(clock.now)
+        return true
+    }
+
+    /// 单调时钟时长，并用墙钟差做上限校核：
+    /// - 墙钟被回拨（差为负）→ 完全信单调时钟；
+    /// - 单调时钟包含了睡眠（比墙钟大 2 秒以上）→ 信墙钟。
+    /// 结果永远 >= 0，不会出现负数时长。
+    private func estimatedDuration(_ segment: OpenSegment, endingAt end: Date) -> TimeInterval {
+        let monoDelta = monotonicElapsed(segment)
+        let wallDelta = end.timeIntervalSince(segment.startedAt)
+        if wallDelta < 0 { return max(0, monoDelta) }
+        if wallDelta + 2 < monoDelta { return wallDelta }
+        return max(0, monoDelta)
+    }
+
+    private func monotonicElapsed(_ segment: OpenSegment) -> TimeInterval {
+        Double(clock.uptimeNanoseconds &- segment.monoStart) / 1_000_000_000
+    }
+
+    // MARK: - 内部：心跳与封口
+
+    private func heartbeatIfNeeded(now: Date) {
+        guard openSegment != nil else { return }
+        guard now.timeIntervalSince(lastHeartbeatAt) >= heartbeatInterval else { return }
+        writeHeartbeat(now)
+    }
+
+    private func writeHeartbeat(_ date: Date) {
+        lastHeartbeatAt = date
+        try? database.setMeta("heartbeat_at", Timestamp.string(from: date))
+        try? database.setMeta("active_segment_id", openSegment.map { String($0.id) } ?? "")
+    }
+
+    /// 启动时处理上次崩溃/强杀留下的未结束记录：
+    /// 用最后心跳时间封口；没有心跳则用 started_at（时长 0 → 直接删除）。
+    private func sealOrphans(now: Date) {
+        let heartbeat = (try? database.metaDate("heartbeat_at")) ?? nil
+        let sealTime = min(heartbeat ?? now, now)
+        do {
+            let openRows = try database.openSegments()
+            for row in openRows {
+                // 有全局心跳则按心跳封口；没有心跳（极少见：连启动心跳都没写成）
+                // 则退化为 started_at，0 秒行随后被删除，绝不虚增时长。
+                let end = max(min(heartbeat ?? row.startedAt, now), row.startedAt)
+                let seconds = Int(max(0, end.timeIntervalSince(row.startedAt)).rounded())
+                if seconds < 1 {
+                    try database.deleteSegment(id: row.id)
+                } else {
+                    try database.closeSegment(id: row.id, endedAt: end, durationSeconds: seconds)
+                }
+            }
+            if !openRows.isEmpty {
+                log("启动封口 \(openRows.count) 条未结束记录，封口时间 \(Timestamp.string(from: sealTime))")
+            }
+            try database.closeOrphanSessions(at: sealTime, note: "上次运行未正常退出，按最后心跳自动封口")
+            try database.setMeta("active_segment_id", "")
+        } catch {
+            log("启动封口失败：\(error)", tag: "ERROR")
+        }
+    }
+
+    // MARK: - 内部：状态
+
+    private func recompute() {
+        let next: MonitorStatus
+        if userPaused {
+            next = .paused
+        } else if asleep {
+            next = .asleep
+        } else if locked {
+            next = .locked
+        } else if idle {
+            next = .idle
+        } else {
+            next = .running
+        }
+        if next != status {
+            log("监控状态：\(status.displayName) → \(next.displayName)")
+            status = next
+        }
+    }
+
+    private func log(_ message: String, tag: String = "INFO") {
+        logger?.log(message, tag: tag)
+    }
+}

@@ -1,0 +1,194 @@
+import Foundation
+
+// MARK: - 应用身份
+
+/// 前台应用的最小身份信息。用于去重与写库，不包含任何窗口标题/内容（隐私红线）。
+public struct AppIdentity: Equatable, Sendable {
+    public let name: String
+    public let bundleID: String?
+    public let pid: Int32?
+
+    public init(name: String, bundleID: String?, pid: Int32? = nil) {
+        self.name = name
+        self.bundleID = bundleID
+        self.pid = pid
+    }
+
+    /// 去重键：优先 BundleID；没有 BundleID 时退回本地化名称。
+    /// 说明见 docs/design.md「去重规则」。
+    public var key: String {
+        if let bundleID, !bundleID.isEmpty { return "bundle:\(bundleID)" }
+        return "name:\(name)"
+    }
+
+    public static func == (lhs: AppIdentity, rhs: AppIdentity) -> Bool {
+        lhs.key == rhs.key
+    }
+}
+
+// MARK: - 记录策略
+
+public enum AppPolicy {
+    /// 不记录的应用。
+    ///
+    /// - 自身：打开时迹面板查看统计不应计入"使用某 APP 的时长"，否则统计会自我污染。
+    /// - 系统 UI 进程：Dock/控制中心/通知中心/登录窗口/屏保不属于用户"使用应用"的时长。
+    /// - Finder 不在此列：桌面与 Finder 窗口是真实使用场景，照常记录（关闭主窗口回到桌面时
+    ///   前台就是 Finder）。
+    public static let ignoredBundleIDs: Set<String> = [
+        "com.timetrace.TimeTrace",
+        "com.apple.dock",
+        "com.apple.controlcenter",
+        "com.apple.notificationcenterui",
+        "com.apple.loginwindow",
+        "com.apple.ScreenSaver.Engine",
+        "com.apple.WindowManager",
+        "com.apple.UserNotificationCenter"
+    ]
+
+    /// 自身在没有 bundle id 时的名称回退。
+    private static let ignoredNames: Set<String> = ["TimeTrace", "时迹", "时迹 TimeTrace"]
+
+    public static func shouldRecord(_ app: AppIdentity) -> Bool {
+        if let bundleID = app.bundleID, ignoredBundleIDs.contains(bundleID) {
+            return false
+        }
+        if (app.bundleID ?? "").isEmpty, ignoredNames.contains(app.name) {
+            return false
+        }
+        return true
+    }
+}
+
+// MARK: - 监控状态
+
+public enum MonitorStatus: String, Sendable {
+    case running
+    case paused
+    case idle
+    case asleep
+    case locked
+
+    /// UI 文案。
+    public var displayName: String {
+        switch self {
+        case .running: return "运行中"
+        case .paused: return "已暂停"
+        case .idle: return "闲置中"
+        case .asleep: return "睡眠中"
+        case .locked: return "锁屏中"
+        }
+    }
+}
+
+// MARK: - 时钟
+
+/// 可注入的时间源，便于单元测试推进时间。
+public protocol TimeSource: AnyObject {
+    var now: Date { get }
+    /// 单调时钟纳秒。用 DispatchTime（mach_absolute_time）。
+    var uptimeNanoseconds: UInt64 { get }
+}
+
+public final class SystemTimeSource: TimeSource {
+    public init() {}
+    public var now: Date { Date() }
+    public var uptimeNanoseconds: UInt64 { DispatchTime.now().uptimeNanoseconds }
+}
+
+// MARK: - 时间格式
+
+public enum Timestamp {
+    /// 统一 ISO8601 UTC，带毫秒、固定宽度（可安全按字符串排序/比较）。
+    /// 例：2026-12-12T13:04:05.123Z
+    public static func string(from date: Date) -> String {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        return formatter.string(from: date)
+    }
+
+    public static func date(from string: String) -> Date? {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        if let date = formatter.date(from: string) { return date }
+        // 兼容没有毫秒的旧数据。
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter.date(from: string)
+    }
+}
+
+// MARK: - 展示格式化
+
+public enum DurationFormat {
+    /// 人类可读时长：45 秒 / 3 分 20 秒 / 1 小时 05 分。
+    public static func human(_ seconds: Int) -> String {
+        let s = max(0, seconds)
+        if s < 60 { return "\(s) 秒" }
+        if s < 3600 {
+            let m = s / 60, r = s % 60
+            return r == 0 ? "\(m) 分" : "\(m) 分 \(r) 秒"
+        }
+        let h = s / 3600
+        let m = (s % 3600) / 60
+        return String(format: "%d 小时 %02d 分", h, m)
+    }
+
+    /// 紧凑格式用于菜单栏：1:23 / 12:05 / 1:02:03。
+    public static func compact(_ seconds: Int) -> String {
+        let s = max(0, seconds)
+        if s < 3600 {
+            return String(format: "%d:%02d", s / 60, s % 60)
+        }
+        return String(format: "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
+    }
+
+    /// 百分比：34%。
+    public static func percent(_ fraction: Double) -> String {
+        String(format: "%.0f%%", max(0, min(1, fraction)) * 100)
+    }
+}
+
+// MARK: - 日志
+
+/// 极简文件日志（同时输出 stderr），避免引入第三方依赖。
+/// 只记录应用/状态/错误信息，不记录用户输入内容。
+public final class FileLogger: @unchecked Sendable {
+    private let lock = NSLock()
+    private let handle: FileHandle?
+    private let maxBytes: UInt64 = 2 * 1024 * 1024
+
+    public init?(fileURL: URL?) {
+        guard let fileURL else { return nil }
+        let fm = FileManager.default
+        try? fm.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if !fm.fileExists(atPath: fileURL.path) {
+            fm.createFile(atPath: fileURL.path, contents: nil)
+        }
+        // 简单轮转：超过 2MB 就截断，避免日志无限增长。
+        if let attrs = try? fm.attributesOfItem(atPath: fileURL.path),
+           let size = attrs[.size] as? UInt64, size > maxBytes {
+            try? Data().write(to: fileURL)
+        }
+        guard let handle = try? FileHandle(forWritingTo: fileURL) else { return nil }
+        handle.seekToEndOfFile()
+        self.handle = handle
+    }
+
+    public func log(_ message: String, tag: String = "INFO") {
+        let line = "[\(Timestamp.string(from: Date()))] [\(tag)] \(message)\n"
+        lock.lock()
+        defer { lock.unlock() }
+        if let data = line.data(using: .utf8) {
+            handle?.write(data)
+        }
+        FileHandle.standardError.write(Data(line.utf8))
+    }
+
+    public func close() {
+        lock.lock()
+        defer { lock.unlock() }
+        try? handle?.close()
+    }
+}
