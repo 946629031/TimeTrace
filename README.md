@@ -16,6 +16,12 @@ Phase 2 的网站排行（真实窗口渲染）：
 
 ![网站排行](docs/images/ui-sites.png)
 
+明细左栏的排行可以换成「分段切换」（设置 → 明细 → 左栏排行）：
+
+![左栏分段切换](docs/images/ui-detail-tabs.png)
+
+![设置面板](docs/images/ui-settings.png)
+
 > 明细页的左栏在默认窗口高度下仍需滚动才能看完「页面 Top」与对账行；把窗口拉高即可。
 > 看板页在默认 980×640 窗口里刚好放得下，缩小到最小尺寸时需要滚动。
 
@@ -85,6 +91,16 @@ Phase 2 的网站排行（真实窗口渲染）：
 - 下方列出当天全部自记，含「N 条 · 合计 X 小时 Y 分」；行上悬停出现垃圾桶，右键菜单与时间轴上的块也能删。
 - 已有记录**右键还能改**：**更新到当前时间**（把结束时间拉到此刻，「一直做到现在」）和
   **修改开始 / 结束时间…**（弹出窗口改开始、结束、内容，并显示原时段与改后时长）。
+
+### 设置（Phase 3）
+
+- 入口: 主窗口右上角齿轮、菜单栏「设置…」。独立小窗，改完立即生效，**只存本机**
+  (`UserDefaults`，不动记录数据库)。
+- 第一项 **明细 → 左栏排行**:
+  - **上下堆叠**(默认, 与 0.6.x 一样): 应用排行与网站排行连着排, 一起滚动;
+  - **分段切换**: 左栏顶部多一个「应用 / 网站」切换器, 一次只看一个排行.
+  - 没有网站数据(没装扩展/当天没开 Chrome)时不分段, 自动退回上下堆叠.
+  - 面板里有一张示意图, 不切过去也能看出两种摆法的差别.
 
 ## 环境要求
 
@@ -159,7 +175,7 @@ open -a "时迹"   # 时迹要在运行
 ## 测试
 
 ```bash
-./test.sh           # 63 个自测用例（24 项 Phase 1 + 23 项 Phase 2 + 11 项分类 + 5 项看板/日志）
+./test.sh           # 96 个自测用例（状态机 / 统计 / SQLite / 标签页 / 分类 / 看板 / 自记 / 设置）
 ```
 
 > 本机只有 Command Line Tools，**没有 XCTest.framework**，`swift test` 会报 `XCTest not available`。
@@ -184,6 +200,9 @@ open -a "时迹"   # 时迹要在运行
 | `TIMETRACE_LOG_DISABLED=1` | 不写日志文件 |
 | `TIMETRACE_SNAPSHOT_PATH` | 启动 2 秒后把真实主窗口渲染成 PNG（验收截图） |
 | `TIMETRACE_SNAPSHOT_DAY_OFFSET` | 截图前把界面切到 N 天前（验收历史页） |
+| `TIMETRACE_SNAPSHOT_TAB` | 截图时打开哪一页：`board` / `detail` / `diary` |
+| `TIMETRACE_SNAPSHOT_WINDOW` | 截哪个窗口：缺省主窗口，`settings` 截设置面板 |
+| `TIMETRACE_RANKING_LAYOUT` | 临时覆盖明细左栏排行形态（`tabs` / `stacked`），**不写偏好** |
 
 示例：
 
@@ -238,7 +257,7 @@ Resources/AppIcon.icns      app 图标（由脚本生成，已提交；缺失时
 scripts/                    验收脚本（假 Native Messaging 客户端）与图标生成（make-icon.sh）
 Tests/                      已移除（CLT 无 XCTest，见 ADR-009）
 docs/design.md              架构、状态机、数据库、时序
-docs/images/                真实界面截图（ui-board 看板页 / ui-detail 明细页 / ui-today 旧版明细 / ui-sites 网站排行）
+docs/images/                真实界面截图（ui-board 看板页 / ui-detail 明细页 / ui-today 旧版明细 / ui-sites 网站排行 / ui-detail-tabs 左栏分段 / ui-settings 设置面板）
 ```
 
 ## 文档
@@ -257,7 +276,8 @@ docs/images/                真实界面截图（ui-board 看板页 / ui-detail 
 
 - 崩溃最多丢失一个心跳间隔（默认 15 秒）的时长；<1 秒片段直接丢弃。
 - 时迹自身的使用不计入统计；切到时迹会结束上一条记录。
-- 闲置阈值暂固定 180 秒（仅测试可用环境变量覆盖），偏好设置窗口留待 Phase 3。
+- 闲置阈值暂固定 180 秒（仅测试可用环境变量覆盖）；设置面板已立起来（v0.7.0，首个设置项是左栏排行形态），
+  阈值可调排在后面。
 - 暂停状态不跨重启保留（重启后默认运行）。
 - ad-hoc 签名，未做公证；跨机器分发需要自行签名/公证。
 

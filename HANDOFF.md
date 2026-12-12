@@ -1,14 +1,29 @@
 # HANDOFF — 收工记录
 
-更新时间: 2026-12-13 01:30 (悬停反馈与地址操作 v0.5.1)
+更新时间: 2026-12-13 03:55 (设置面板与左栏排行形态 v0.7.0)
 
 ## 当前阶段
 
 **Phase 2 (Chrome 标签页记录) 已真实跑通**; **Phase 3 第一项「页面分类」已实现并验收 (v0.3.0)**;
 **v0.3.1 解决「App 在应用列表里找不到」**; **v0.4.0 让明细每一行都能右键分类, 并给出全天四类汇总**;
 **v0.4.1 补上 app 图标**; **v0.5.0 加看板页** (顶部左上角「看板 / 明细」切换, 看板为默认页);
-**v0.5.1 补悬停反馈, 并让 Chrome 标签页地址可复制/可打开**。
-下一个建议: 偏好设置窗口 (含"登录时启动") → 看板加 30 天视图/时间线 → CSV 导出。
+**v0.5.1 补悬停反馈, 并让 Chrome 标签页地址可复制/可打开**;
+**v0.6.x 加「自记」页** (自记时间段/时间轴/修改弹窗/悬停时刻/分类环悬停/短块时长);
+**v0.7.0 立起设置面板**, 首个设置项是明细左栏「上下堆叠 / 分段切换」(ADR-030)。
+下一个建议: 设置项补齐(闲置阈值可调 + 登录时启动) → 看板加 30 天视图/时间线 → CSV 导出。
+
+## 最近两轮 (0.6.6 / 0.7.0)
+
+- **0.7.0 设置面板**: 独立小窗 (`SettingsWindowController` + `Views/SettingsView.swift`), 入口是顶部齿轮
+  与菜单栏「设置…」; 偏好存 `UserDefaults` (`TimeTraceCore/SettingsStore.swift`, 未知值回落默认),
+  走 `AppSettings` 这个 `ObservableObject` 包装, 改完主窗口立刻重排.
+  首个设置项: 明细左栏排行 = `stacked`(默认, 与旧版一致) / `tabs`(顶部「应用 / 网站」分段).
+  无网站数据时不显示死页签; 分段形态不再重复画「按应用」「网站排行」大标题.
+  设置面板里带示意图, 面板高度 464×424.
+- 顺手修: 网站分区的「按分类拆分」由一行四个改成两列网格 (左栏 320pt 宽, 一行四个会折行).
+- 验收后门: `TIMETRACE_RANKING_LAYOUT=tabs|stacked` 覆盖本次进程且不落盘;
+  `TIMETRACE_SNAPSHOT_WINDOW=settings` 让快照抓设置窗.
+- 0.6.6: 只有一行高的自记块也显示时长(「内容 · 时长」并排, 内容可截断), 撑高的块在悬停提示里说明.
 
 ## 本次完成
 
@@ -88,13 +103,15 @@
 - 扩展 service worker 回收后的补发未在真实 Chrome 中观察。
 - Chrome 多窗口 / beta / canary 未实机验证。
 - 聚焦搜索可能同时命中 `/Applications` 与项目内两份 `TimeTrace.app`; 启动台里只有一个, 点哪个都落到同一实例。
-- 应用当前从 `/Applications/时迹.app` 以 0.5.1 运行 (pid 27084), 数据仍写同一个库 (`user_version=4`)。
+- 应用当前从 `/Applications/时迹.app` 以 **0.7.0** 运行, 数据仍写同一个库 (`user_version=5`)。
+- 设置面板目前只有一节(左栏排行); 闲置阈值仍固定 180 秒, 登录时启动、保留天数都还没做。
+- 设置面板没有「恢复默认」按钮; 想复位只能 `defaults delete com.timetrace.TimeTrace detailRankingLayout`。
 - 尚无"登录时自动启动": 未开机的时段没有记录, 建议随偏好设置窗口一起做 (LaunchAgent / SMAppService)。
 
 ## 最近测试结果
 
 ```
-./test.sh   → 总计：63 个用例，通过 63，失败 0
+./test.sh   → 总计：96 个用例，通过 96，失败 0
 ./build.sh  → ==> 构建产物：.../TimeTrace.app（ad-hoc codesign 完成）
               ==> 安装到 /Applications/时迹.app
 ```
@@ -123,6 +140,7 @@
 ## 最近 commit
 
 ```
+(v0.7.0 待提交: 设置面板 + 左栏排行形态)
 a9f4bf9 docs: v0.5.0 看板页、ADR-022 与截图
 e1e80e5 feat(ui): 看板页与顶部看板/明细切换
 43696b9 feat(core): 看板分桶（按小时/按天）与自测
@@ -155,23 +173,30 @@ a3ba57f feat(core): 标签页事件协议、schema v2 与页面记录模型
 
 ## 未提交变更
 
-v0.5.1: `Sources/TimeTrace/Views/HoverSupport.swift`(新) / `Sources/TimeTrace/Views/URLButtons.swift`(新) /
-`Sources/TimeTrace/Views/MainView.swift` / `Sources/TimeTrace/Views/BoardView.swift` /
-`docs/images/ui-detail.png`(重拍) / `build.sh`(0.5.1) /
-README / AGENTS / TASKS / CHANGELOG / DECISIONS(ADR-023) / HANDOFF。
+v0.7.0: `Sources/TimeTraceCore/SettingsStore.swift`(新) / `Sources/TimeTrace/AppSettings.swift`(新) /
+`Sources/TimeTrace/Views/SettingsView.swift`(新) / `Sources/TimeTrace/SettingsWindowController.swift`(新) /
+`Sources/TimeTraceSelfTest/SettingsTests.swift`(新) / `Sources/TimeTrace/Views/MainView.swift` /
+`MainWindowController.swift` / `MenuBarController.swift` / `AppDelegate.swift` / `AppEnvironment.swift` /
+`main.swift`(自测登记) / `build.sh`(0.7.0) / `docs/images/ui-settings.png`(新) /
+`docs/images/ui-detail-tabs.png`(新) / README / AGENTS / TASKS / docs/design.md /
+CHANGELOG / DECISIONS(ADR-030) / HANDOFF。
 
 ## 下一步具体操作
 
-1. **先让真人跑一遍 REPORT P2-5 的 9 步**, 确认 `page_usage` 有行、时长合理、切走不再增长。
-2. 若排行数字与 Chrome 应用时长差距过大, 先看日志里的 `no-tab-event` / `unsupported-url` 间隙占比。
-3. 然后进 Phase 3: 偏好设置(闲置阈值 + 登录时启动) → 看板加 30 天/月视图与时间线
-   → 明细页左栏排版(默认高度下「页面 Top」与对账行仍要滚动) → CSV/JSON 导出。
+1. 让真人点一下齿轮 / 菜单栏「设置…」, 切到「分段切换」看左栏是否立刻变成页签、切「网站」页签数字是否对得上。
+2. 下一项设置优先做**闲置阈值可调**(60/180/300/自定义): 引擎侧要允许运行时改 `idleThreshold`
+   并立即生效(现在只有启动参数), 预览/保存都要写回 `AppSettings`。
+3. 然后: 登录时启动(SMAppService) → 看板 30 天视图/时间线 → 明细左栏「页面 Top」仍要滚动的排版 → CSV/JSON 导出。
 
 ## 接手提示
 
 - 只改 `Sources/TimeTraceCore` 必须同步跑 `./test.sh`。
 - 标签页相关改动先读 `docs/design.md` §3.4 与 §4.6 (状态机与时间边界), 再读 DECISIONS ADR-012~017。
 - 新增测试钩子沿用 `TIMETRACE_TEST_*` 前缀并登记到 README 表格。
+- 新增设置项: 枚举 + 读写放 `TimeTraceCore/SettingsStore.swift`, app 层在 `AppSettings` 补属性,
+  界面往 `SettingsView` 同一个 `VStack` 追加; 别把偏好塞进数据库或 `AppModel` (ADR-030)。
+- 验收设置相关改动不需要真人点鼠标: `TIMETRACE_RANKING_LAYOUT` 覆盖形态,
+  `TIMETRACE_SNAPSHOT_WINDOW=settings` 截设置窗。
 - 本会话环境的 `swift build` 若报 `sandbox-exec: Operation not permitted`, 加 `--disable-sandbox`;
   不要为此改 `build.sh`/`test.sh`。
 - 不要引入第三方包, 不要用 xcodebuild, 不要申请辅助功能/录屏权限, 不要监听端口。

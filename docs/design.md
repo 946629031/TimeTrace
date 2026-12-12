@@ -56,9 +56,12 @@ AppModel.pageSummary ──▶ MainView 网站排行 + Chrome 明细展开
 | `ChromeIntegration` | 扩展 ID / host 名 / socket 路径 / Chrome bundle 判定 | Foundation |
 | `DomainNormalizer` | host 归一(小写、去末尾点、去 `www.`)、只收 http/https | Foundation |
 | `AppModel` | UI 快照(2 秒), 暂停/翻页操作 | 引擎、数据库、Combine |
-| `MainView` | 今日/历史界面、网站排行、Chrome 明细展开 | SwiftUI |
+| `SettingsStore` | 偏好读写(UserDefaults), 未知值回落默认 | Foundation |
+| `MainView` | 今日/历史界面、网站排行、Chrome 明细展开 | SwiftUI + TimeTraceCore |
+| `SettingsView` / `AppSettings` | 设置面板与偏好的可观察包装 | SwiftUI + Combine |
 | `MenuBarController` | 菜单栏常驻入口 | AppKit |
 | `MainWindowController` | 主窗口生命周期与激活策略 | AppKit + SwiftUI |
+| `SettingsWindowController` | 设置小窗与激活策略 | AppKit + SwiftUI |
 | `AppDelegate` | 组装、测试钩子、退出清理 | AppKit |
 | `TimeTraceNativeHost` | 独立可执行: origin 校验 + 帧解析 + 转发到 socket | Darwin、TimeTraceCore |
 
@@ -425,6 +428,7 @@ Chrome 与 App 之间只走本机 Unix domain socket(文件权限 0600), 不监�
 | 文件 | 内容 |
 | --- | --- |
 | `Sources/TimeTraceCore/Support.swift` | AppIdentity、记录策略、状态枚举、时钟、时间格式、日志 |
+| `Sources/TimeTraceCore/SettingsStore.swift` | 偏好枚举与 UserDefaults 读写(ADR-030) |
 | `Sources/TimeTraceCore/Database.swift` | SQLite 封装、schema v1/v2 迁移、读写/封口查询 |
 | `Sources/TimeTraceCore/Statistics.swift` | 日界裁剪、按应用聚合、明细行 |
 | `Sources/TimeTraceCore/MonitorEngine.swift` | 两个状态机与片段生命周期 |
@@ -437,6 +441,9 @@ Chrome 与 App 之间只走本机 Unix domain socket(文件权限 0600), 不监�
 | `Sources/TimeTrace/TabEventServer.swift` | 本机 socket 服务端, 逐行收事件切主线程 |
 | `Sources/TimeTrace/WorkspaceMonitor.swift` | 系统通知与闲置轮询 |
 | `Sources/TimeTrace/AppModel.swift` | UI 快照(应用汇总 + 页面汇总)与操作 |
+| `Sources/TimeTrace/AppSettings.swift` | 偏好的可观察包装, 改动即落盘 |
+| `Sources/TimeTrace/Views/SettingsView.swift` | 设置面板(目前只有明细左栏排行一节) |
+| `Sources/TimeTrace/SettingsWindowController.swift` | 设置小窗与 activationPolicy |
 | `Sources/TimeTrace/Views/MainView.swift` | 今日/历史界面、网站排行、Chrome 展开 |
 | `Sources/TimeTrace/MenuBarController.swift` | 菜单栏 |
 | `Sources/TimeTrace/MainWindowController.swift` | 窗口与 activationPolicy |

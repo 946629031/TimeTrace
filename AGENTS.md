@@ -16,7 +16,7 @@
 ./build.sh                 # 构建 release 并同步装到 /Applications/时迹.app
 CONFIG=debug ./build.sh    # debug 构建
 INSTALL_APP=0 ./build.sh   # 只产项目内 TimeTrace.app，不写 /Applications
-./test.sh                  # 63 个自测用例（必须全绿）
+./test.sh                  # 96 个自测用例（必须全绿）
 ./install-host.sh          # 装 Chrome Native Messaging host 清单（幂等）
 ./scripts/make-icon.sh     # 重新生成 Resources/AppIcon.icns（只在改图标设计时跑）
 open -a "时迹"    # 运行安装副本；open TimeTrace.app 跑项目内副本也行
@@ -28,9 +28,14 @@ open -a "时迹"    # 运行安装副本；open TimeTrace.app 跑项目内副本
 - 行的悬停反馈用 `hoverHighlight()`（`Views/HoverSupport.swift`），别自己写 `onHover` +
   `NSCursor.push`：指针有 `depth` 计数与 `onDisappear` 兜底，手写容易漏 pop 把手型卡住。
   只有真能点的地方才 `pointer: true`。地址的复制/打开统一走 `URLActions`（`Views/URLButtons.swift`）。
-- 界面分两页（`MainView.MainTab`）：**看板**（`Views/BoardView.swift`，默认页，图表自绘）
-  与**明细**（原左右栏布局）。加界面时先确认放在哪一页，别把统计口径再写一套——
+- 界面分三页（`MainView.MainTab`）：**看板**（`Views/BoardView.swift`，默认页，图表自绘）、
+  **明细**（原左右栏布局）与**自记**（`Views/DiaryView.swift`）。加界面时先确认放在哪一页，别把统计口径再写一套——
   分桶用 `BoardStatistics`，分类配色用 `CategoryPalette`（见 ADR-022）。
+- 设置是**独立小窗**（`SettingsWindowController` + `Views/SettingsView.swift`），不是主窗口里的一页；
+  入口是顶部齿轮与菜单栏「设置…」。加设置项的固定套路（ADR-030）：枚举与读写放
+  `TimeTraceCore/SettingsStore.swift`（只 import Foundation、带默认值回落），app 层在 `AppSettings`
+  补一个 `@Published` 属性并在 `didSet` 里落盘，界面往 `SettingsView` 的同一个 `VStack` 追加一节。
+  **不要把偏好塞进数据库或 `AppModel`**：偏好丢了不损失记录，不值得开 schema 迁移。
 - app 图标是脚本画的（`scripts/make-app-icon.swift`），`Resources/AppIcon.icns` 已提交；
   构建缺它时会自动重画。图标靠 `CFBundleIconFile` 生效，别改成 `CFBundleIconName`（见 ADR-021）。
 - 探针脚本（自测、截图）用项目内 `./TimeTrace.app/Contents/MacOS/TimeTrace` 按路径直跑，
