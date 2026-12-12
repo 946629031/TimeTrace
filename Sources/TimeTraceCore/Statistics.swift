@@ -20,6 +20,17 @@ public struct UsageSegmentRow: Identifiable, Equatable, Sendable {
     public let endedAt: Date?
     public let durationSeconds: Int
     public let isOpen: Bool
+
+    public init(id: Int64, appName: String, bundleID: String?, startedAt: Date,
+                endedAt: Date?, durationSeconds: Int, isOpen: Bool) {
+        self.id = id
+        self.appName = appName
+        self.bundleID = bundleID
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.durationSeconds = durationSeconds
+        self.isOpen = isOpen
+    }
 }
 
 public struct UsageSummary: Equatable, Sendable {

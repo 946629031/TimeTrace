@@ -90,9 +90,10 @@ public final class TimeTraceDatabase {
     // MARK: Schema
 
     /// 当前 schema 版本。v1 = Phase 1（app_usage/monitor_session/meta），
-    /// v2 = Phase 2（page_usage/page_gap），v3 = 页面分类（page_category + page_usage.url_key）。
+    /// v2 = Phase 2（page_usage/page_gap），v3 = 页面分类（page_category + page_usage.url_key），
+    /// v4 = 应用分类（app_category）。
     /// 迁移只增不改，老用户数据不得丢失。
-    public static let schemaVersion = 3
+    public static let schemaVersion = 4
 
     private func migrate() throws {
         let version = try userVersion()
@@ -107,6 +108,10 @@ public final class TimeTraceDatabase {
         if version < 3 {
             try createSchemaV3()
             try setUserVersion(3)
+        }
+        if version < 4 {
+            try createSchemaV4()
+            try setUserVersion(4)
         }
         // 老库的页面记录没有 url_key, 每次启动补一遍（幂等, 只处理 NULL 行）。
         try backfillURLKeys()
@@ -179,6 +184,19 @@ public final class TimeTraceDatabase {
 
         CREATE TABLE IF NOT EXISTS page_category (
           url TEXT PRIMARY KEY,
+          category TEXT NOT NULL,
+          source TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        """)
+    }
+
+    /// v4: 应用分类。一个应用一行（bundle id，或没有 bundle id 时的 `name:<小写名>`）。
+    /// Chrome 不写这张表（同浏览器里学习/娱乐混在一起，走 page_category）。
+    private func createSchemaV4() throws {
+        try exec("""
+        CREATE TABLE IF NOT EXISTS app_category (
+          app_key TEXT PRIMARY KEY,
           category TEXT NOT NULL,
           source TEXT NOT NULL,
           updated_at TEXT NOT NULL
@@ -706,6 +724,97 @@ public final class TimeTraceDatabase {
             }
             return rows.map { (urlKey: $0.0, title: $0.1, domain: $0.2, seconds: $0.3) }
         }
+    }
+
+    // MARK: 应用分类（v4）
+
+    /// 读出全部应用分类：`bundle id / name:xxx → 分类`。表很小，每次刷新全量读即可。
+    public func appCategories() throws -> [String: AppCategoryEntry] {
+        try queue.sync {
+            let stmt = try prepare("SELECT app_key, category, source, updated_at FROM app_category;")
+            defer { sqlite3_finalize(stmt) }
+            var result: [String: AppCategoryEntry] = [:]
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                guard let key = columnText(stmt, 0),
+                      let raw = columnText(stmt, 1),
+                      let source = columnText(stmt, 2),
+                      let updatedText = columnText(stmt, 3),
+                      let updatedAt = Timestamp.date(from: updatedText)
+                else { continue }
+                result[key] = AppCategoryEntry(
+                    category: PageCategory(rawValue: raw) ?? .unknown,
+                    source: source,
+                    updatedAt: updatedAt
+                )
+            }
+            return result
+        }
+    }
+
+    /// 写入（或覆盖）一条应用分类。设成 `.unknown` 等价于「没结论」，直接删行。
+    public func setAppCategory(appKey: String,
+                               category: PageCategory,
+                               source: String = CategorySource.user,
+                               at date: Date = Date()) throws {
+        try queue.sync {
+            if category == .unknown {
+                let delete = try prepare("DELETE FROM app_category WHERE app_key = ?;")
+                defer { sqlite3_finalize(delete) }
+                text(delete, 1, appKey)
+                try stepDone(delete)
+                return
+            }
+            let stmt = try prepare("""
+            INSERT INTO app_category (app_key, category, source, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(app_key) DO UPDATE SET
+              category = excluded.category,
+              source = excluded.source,
+              updated_at = excluded.updated_at;
+            """)
+            defer { sqlite3_finalize(stmt) }
+            text(stmt, 1, appKey)
+            text(stmt, 2, category.rawValue)
+            text(stmt, 3, source)
+            text(stmt, 4, Timestamp.string(from: date))
+            try stepDone(stmt)
+        }
+    }
+
+    /// 还没打标的应用（按累计时长降序），给离线打标用。Chrome 不在其中（走页面分类）。
+    public func unclassifiedApps() throws -> [(appKey: String, appName: String, seconds: Int)] {
+        try queue.sync {
+            let sql = """
+            SELECT CASE WHEN bundle_id IS NOT NULL AND bundle_id <> '' THEN bundle_id
+                        ELSE 'name:' || lower(app_name) END AS app_key,
+                   MAX(app_name),
+                   CAST(SUM(duration_seconds) AS INTEGER)
+            FROM app_usage
+            GROUP BY app_key
+            ORDER BY SUM(duration_seconds) DESC;
+            """
+            let stmt = try prepare(sql)
+            defer { sqlite3_finalize(stmt) }
+            let known = try readAppCategoryKeys()
+            var rows: [(String, String, Int)] = []
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                guard let key = columnText(stmt, 0) else { continue }
+                if known.contains(key) { continue }
+                if AppCategoryKey.isChrome(bundleID: key) { continue }
+                rows.append((key, columnText(stmt, 1) ?? "", Int(sqlite3_column_int64(stmt, 2))))
+            }
+            return rows.map { (appKey: $0.0, appName: $0.1, seconds: $0.2) }
+        }
+    }
+
+    private func readAppCategoryKeys() throws -> Set<String> {
+        let stmt = try prepare("SELECT app_key FROM app_category;")
+        defer { sqlite3_finalize(stmt) }
+        var keys: Set<String> = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            if let key = columnText(stmt, 0) { keys.insert(key) }
+        }
+        return keys
     }
 
     // MARK: meta（心跳/游标）
