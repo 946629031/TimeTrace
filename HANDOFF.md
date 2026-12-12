@@ -1,11 +1,12 @@
 # HANDOFF — 收工记录
 
-更新时间: 2026-12-13 01:00 (明细右键分类 v0.4.0)
+更新时间: 2026-12-13 01:05 (应用图标 v0.4.1)
 
 ## 当前阶段
 
 **Phase 2 (Chrome 标签页记录) 已真实跑通**; **Phase 3 第一项「页面分类」已实现并验收 (v0.3.0)**;
-**v0.3.1 解决「App 在应用列表里找不到」**; **v0.4.0 让明细每一行都能右键分类, 并给出全天四类汇总**。
+**v0.3.1 解决「App 在应用列表里找不到」**; **v0.4.0 让明细每一行都能右键分类, 并给出全天四类汇总**;
+**v0.4.1 补上 app 图标** (之前 `Resources/` 是空的, `Info.plist` 也没有 `CFBundleIconFile`)。
 下一个建议: 偏好设置窗口 (含"登录时启动") → 左栏排版修复 → 7/30 天趋势图。
 
 ## 本次完成
@@ -46,6 +47,13 @@
   四类之和恒等于总时长; 页面分类超出 Chrome 时长时按比例压回, 不重复计时.
 - 自测 54 → **59**: 应用分类写库/待打标清单/全天合成/Chrome 不吃应用标签/页面分类压回/v3→v4 迁移.
 - 截图 `docs/images/ui-today.png` 用真实库副本 + 4 条应用分类重拍 (展示堆叠条与行内标签).
+- 图标 v0.4.1 (ADR-021): `scripts/make-app-icon.swift` 用 CoreGraphics 矢量画 (superellipse 底 +
+  未闭合进度环 + 时钟指针 + 缺口处渐隐小点), `scripts/make-icon.sh` 出 16～1024 十个尺寸打成
+  `Resources/AppIcon.icns` (~900KB, 已提交). 小尺寸降级: ≤32px 线宽 ×2.4 且去掉时针/小点,
+  ≤64px 去掉时针. `build.sh` 装配时复制 icns + 写 `CFBundleIconFile` (不用 `CFBundleIconName`),
+  icns 缺失自动重画; 装完 `lsregister -f`, 必要时 `killall iconservicesagent` 刷缓存.
+- 验证: `NSWorkspace.icon(forFile:)` 取到的 reps 含 16～1024 全套, 渲染出来的就是自绘时钟图标;
+  `plist CFBundleIconFile = AppIcon`, 安装副本 `Resources/AppIcon.icns` 906636 字节.
 
 ## 本轮修掉的问题
 
@@ -66,7 +74,8 @@
 - 扩展 service worker 回收后的补发未在真实 Chrome 中观察。
 - Chrome 多窗口 / beta / canary 未实机验证。
 - 聚焦搜索可能同时命中 `/Applications` 与项目内两份 `TimeTrace.app`; 启动台里只有一个, 点哪个都落到同一实例。
-- 重启后正在运行的实例已换成新构建; 旧实例 (含新明细排序前的代码) 已用 SIGTERM normal 退出。
+- 应用当前从 `/Applications/时迹.app` 以 0.4.1 运行 (pid 4502), 数据仍写同一个库 (`user_version=4`)。
+- 尚无"登录时自动启动": 未开机的时段没有记录, 建议随偏好设置窗口一起做 (LaunchAgent / SMAppService)。
 
 ## 最近测试结果
 
@@ -90,11 +99,15 @@
 | 安装副本可被系统识别 | `/Applications/时迹.app` codesign=adhoc, `lsappinfo` 报 `LSBundlePath=/Applications/时迹.app`, 版本 0.3.1 |
 | 单实例守卫 | 运行中直启安装副本 → 打印 `[SINGLE] 已有实例在运行（pid=93631）…退出`, 进程数仍为 1, 日志行完整无乱码 |
 | 聚焦可见性 | `mdfind -onlyin /Applications 时迹` → `/Applications/时迹.app`; `mdls kMDItemDisplayName` = 时迹 |
+| app 图标 | `CFBundleIconFile=AppIcon`; `Resources/AppIcon.icns` 906KB; `NSWorkspace.icon(forFile:)` 返回 16～1024 全套 rep, 渲染图即自绘时钟 |
 
 ## 最近 commit
 
 ```
-(v0.4.0 待提交)
+e8395d4 docs: v0.4.0 两层分类、ADR-020 与重拍截图
+bd56bec feat(ui): 明细/按应用右键分类与今日分类汇总
+78f3791 feat(core): 应用分类 schema v4 与全天四类统计
+(v0.4.1 待提交)
 9f2df4b docs: v0.3.1 安装位置、单实例与 ADR-019
 db30bdb feat(build): 构建后自动装到 /Applications，启动台/聚焦能搜到
 21707b1 feat(app): 单实例守卫，两份副本不会双写记录
@@ -117,10 +130,9 @@ a3ba57f feat(core): 标签页事件协议、schema v2 与页面记录模型
 
 ## 未提交变更
 
-v0.3.1 已提交 3 个代码/脚本提交 + 1 个文档提交 (见下); 中文目录名改名与 README 补充为后续改动:
-`build.sh` / `install-app.sh`(新) / `install-host.sh` / `Sources/TimeTrace/main.swift` /
-`Sources/TimeTraceCore/Support.swift` / `Sources/TimeTraceSelfTest/SupportTests.swift`(新) /
-`Sources/TimeTraceSelfTest/main.swift` / README / AGENTS / CHANGELOG / DECISIONS / HANDOFF。
+v0.4.1: `build.sh`(版本 0.4.1 + 图标装配/自动重画) / `scripts/make-app-icon.swift`(新) /
+`scripts/make-icon.sh`(新) / `Resources/AppIcon.icns`(新, 二进制) / README / AGENTS / TASKS /
+CHANGELOG / DECISIONS(ADR-021) / HANDOFF。
 
 ## 下一步具体操作
 

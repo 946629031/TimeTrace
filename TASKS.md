@@ -106,6 +106,9 @@
 
 - [x] **装进应用程序列表（v0.3.1，ADR-019）**：`build.sh` 自动同步到 `/Applications/TimeTrace.app`，
       启动台/聚焦可搜到；`install-app.sh` 幂等，`INSTALL_APP=0` 可跳过；单实例守卫防止两份副本双写。
+- [x] **应用图标（v0.4.1，ADR-021）**：`scripts/make-icon.sh` 用 CoreGraphics 矢量画
+      16～1024 十个尺寸打成 `Resources/AppIcon.icns`，已提交；`build.sh` 装配时写
+      `CFBundleIconFile`，启动台/聚焦/程序坞/「应用程序」列表都有图标了。
 - [ ] 偏好设置窗口（闲置阈值、登录时启动、保留天数、是否记录 Finder）
 - [ ] 最近 7/30 天趋势图（Swift Charts）+ 时段热力图
 - [ ] 周/月汇总与按应用/域名筛选、搜索

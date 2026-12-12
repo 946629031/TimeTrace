@@ -18,12 +18,15 @@ CONFIG=debug ./build.sh    # debug 构建
 INSTALL_APP=0 ./build.sh   # 只产项目内 TimeTrace.app，不写 /Applications
 ./test.sh                  # 59 个自测用例（必须全绿）
 ./install-host.sh          # 装 Chrome Native Messaging host 清单（幂等）
+./scripts/make-icon.sh     # 重新生成 Resources/AppIcon.icns（只在改图标设计时跑）
 open -a "时迹"    # 运行安装副本；open TimeTrace.app 跑项目内副本也行
 ```
 
 - 两份副本同 bundle id/数据库/socket，靠**单实例守卫**保证不会双写（见 DECISIONS ADR-019）。
   改启动逻辑时别把守卫放到 `NSApplication` 跑起来之后，也别取消测试环境变量放行，
   否则自动化验收（截图/注入）全会被自己挡住。
+- app 图标是脚本画的（`scripts/make-app-icon.swift`），`Resources/AppIcon.icns` 已提交；
+  构建缺它时会自动重画。图标靠 `CFBundleIconFile` 生效，别改成 `CFBundleIconName`（见 ADR-021）。
 - 探针脚本（自测、截图）用项目内 `./TimeTrace.app/Contents/MacOS/TimeTrace` 按路径直跑，
   不经过 LaunchServices，不受安装副本影响。
 

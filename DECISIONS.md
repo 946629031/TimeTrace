@@ -398,3 +398,33 @@ socket 文件需要在启动时 `unlink` 后重建(已实现)。
 - 应用级标签是「整天粒度」: 同一个聊天工具的工作沟通与私人闲聊无法区分。
   要更细只能以后做「按时间段打标」, 现在刻意不做。
 - 「按应用」里 Chrome 那一行的右键菜单是禁用的 (只显示一句说明), 引导用户去明细里按页面分类。
+
+---
+
+## ADR-021: app 图标用矢量脚本生成, 产物提交进仓库
+
+**背景**: `Resources/` 从来是空的, `Info.plist` 里也没有 `CFBundleIconFile`,
+启动台 / 聚焦 / 程序坞 / 「应用程序」列表里显示的都是空白占位图。
+
+**决策**:
+
+- 图标不引入设计稿或图片素材, 改用 **CoreGraphics 矢量绘制**:
+  `scripts/make-app-icon.swift` 按 1024 画布画 (superellipse 底 + 未闭合进度环 + 时钟指针 +
+  缺口处渐隐小点), 逐尺寸直接重绘而不是缩放; `scripts/make-icon.sh` 把 16～1024 的十个
+  尺寸打成 `Resources/AppIcon.icns` (`iconutil`).
+- **`.icns` 提交进仓库**。构建不该依赖一次性的绘图步骤, 换机器/重装 CLT 也能立刻构建;
+  脚本只在改设计时手动跑, 或 `build.sh` 发现 icns 缺失时兜底调用。
+- 小尺寸单独降级: ≤32px 线宽 ×2.4 并去掉时针与小圆点, ≤64px 去掉时针, 否则 16px 会被抗锯齿糊掉。
+- `build.sh` 在组装 bundle 时写 `CFBundleIconFile = AppIcon`, 并把 icns 复制进
+  `Contents/Resources/`; 只在 `CFBundleIconFile` 生效, **不写 `CFBundleIconName`**
+  (那是给 `Assets.car` 资源目录用的, 指不到 asset 反而多一层歧义)。
+- 装完 `install-app.sh` 会 `lsregister -f`; 图标缓存由 `iconservicesagent` 负责,
+  必要时 `killall iconservicesagent` 让它重建 (无感, 不影响运行中的 app).
+
+**代价**:
+
+- icns 有 ~900KB (十个尺寸全是 PNG 压缩), 作为唯一二进制资源提交, 仓库体积增加。
+- 脚本里 `swift` 必须用 `/usr/bin/swift`: 构建用的 `PATH` shim 会把 `--disable-sandbox`
+  插到脚本名和参数之间, 绘图不写 build 目录, 不需要那个开关。脚本已固定为绝对路径并留
+  `SWIFT_BIN` 覆盖口。
+- 图标是代码画的, 改配色要改脚本并重跑, 不适合非技术同学直接换图。

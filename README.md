@@ -60,7 +60,7 @@ Phase 2 的网站排行（真实窗口渲染）：
 ./build.sh          # 等价于 make
 ```
 
-产物：项目根目录的 `TimeTrace.app`（ad-hoc 签名），并自动同步一份到 `/Applications/时迹.app`
+产物：项目根目录的 `TimeTrace.app`（ad-hoc 签名，带 `AppIcon.icns`），并自动同步一份到 `/Applications/时迹.app`
 （部署目标固定在 14.0）。装在 `/Applications` 的那份才会出现在**启动台**、**聚焦（Cmd+Space 搜「时迹」）**
 和「应用程序」列表里；项目里的那份留给自测脚本按路径调用。
 
@@ -196,7 +196,8 @@ Sources/TimeTrace/          AppKit + SwiftUI 外壳：窗口、菜单栏、视�
 Sources/TimeTraceNativeHost/ Chrome 拉起的 stdio host：origin 校验 + 帧解析 + 转发
 Sources/TimeTraceSelfTest/  自测执行器
 chrome-extension/           MV3 扩展（src/ 源码、dist/ 编译产物、README 说明）
-scripts/                    验收脚本（假 Native Messaging 客户端）
+Resources/AppIcon.icns      app 图标（由脚本生成，已提交；缺失时构建会自动重画）
+scripts/                    验收脚本（假 Native Messaging 客户端）与图标生成（make-icon.sh）
 Tests/                      已移除（CLT 无 XCTest，见 ADR-009）
 docs/design.md              架构、状态机、数据库、时序
 docs/images/                真实界面截图
