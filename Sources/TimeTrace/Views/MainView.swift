@@ -34,7 +34,7 @@ struct MainView: View {
             statusBadge
 
             if model.status == .running, let app = model.currentAppName {
-                Text("正在记录 \(app)")
+                Text("正在记录 \(AppModel.shortAppName(app))")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -147,7 +147,7 @@ struct MainView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "record.circle")
                         .foregroundStyle(.red)
-                    Text("\(app) \(DurationFormat.compact(model.liveSeconds))")
+                    Text("\(AppModel.shortAppName(app)) \(DurationFormat.compact(model.liveSeconds))")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
@@ -313,7 +313,7 @@ struct MainView: View {
     private func appRow(_ app: AppUsageSummary) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
-                Text(app.appName)
+                Text(AppModel.shortAppName(app.appName))
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 8)

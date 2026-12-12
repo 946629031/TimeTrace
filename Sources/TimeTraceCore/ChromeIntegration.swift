@@ -43,6 +43,10 @@ public enum ChromeIntegration {
         return bundleIDs.contains(bundleID)
     }
 
+    /// 界面上显示的短名称。系统给的是 `Google Chrome`，列表里太长，统一显示 `Chrome`。
+    /// 只改展示，库里仍按系统名 `Google Chrome` 存，历史数据不用迁移。
+    public static let displayName = "Chrome"
+
     /// 主 App 与 host 之间的 Unix domain socket 文件名。
     public static let socketFileName = "timetrace-tabs.sock"
 

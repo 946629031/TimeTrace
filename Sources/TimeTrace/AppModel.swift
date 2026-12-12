@@ -138,17 +138,27 @@ final class AppModel: ObservableObject {
         return ChromeIntegration.bundleIDs.contains(bundleID)
     }
 
+    /// 展示用应用名：`Google Chrome` → `Chrome`（Beta / Canary 保留后缀）。
+    /// 只影响界面，库里、统计口径里仍是系统名，历史数据不用迁移。
+    static func shortAppName(_ name: String) -> String {
+        let longName = "Google Chrome"
+        guard name.hasPrefix(longName) else { return name }
+        let suffix = name.dropFirst(longName.count)
+        return suffix.isEmpty ? ChromeIntegration.displayName : "\(ChromeIntegration.displayName)\(suffix)"
+    }
+
     /// 明细行"应用"列的显示名。
     ///
-    /// Chrome 记录会带上这段里占用最久的标签页，例如 `Google Chrome — GitHub · TimeTrace`。
-    /// 取不到的标题时退化为域名，连页面都没有则保持 `Google Chrome`。
+    /// Chrome 记录会带上这段里占用最久的标签页，例如 `Chrome — GitHub · TimeTrace`。
+    /// 应用名用短名 `Chrome`（系统名是 `Google Chrome`，列表里太长）。
+    /// 取不到的标题时退化为域名，连页面都没有则只显示 `Chrome`。
     func displayName(for row: UsageSegmentRow) -> String {
         guard Self.isChromeRow(row) else { return row.appName }
-        guard let page = dominantPage(for: row) else { return row.appName }
+        guard let page = dominantPage(for: row) else { return ChromeIntegration.displayName }
 
         let title = page.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let label = title.isEmpty ? page.domain : title
-        return "\(row.appName) — \(label)"
+        return "\(ChromeIntegration.displayName) — \(label)"
     }
 
     /// 该 app_usage 片段里最"占时间"的那条页面记录。
