@@ -7,7 +7,7 @@ CONFIG="${CONFIG:-release}"
 APP_NAME="TimeTrace"
 BUNDLE_ID="com.timetrace.TimeTrace"
 APP_DIR="$PWD/$APP_NAME.app"
-VERSION="0.7.0"
+VERSION="0.7.1"
 
 export MACOSX_DEPLOYMENT_TARGET=14.0
 

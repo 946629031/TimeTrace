@@ -181,6 +181,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } catch {
             logger?.log("界面快照写入失败：\(error)", tag: "ERROR")
         }
+
+        // 验收快照进程用完就退。
+        // 留着它会占住同一个 bundle id：用户点「open -a 时迹」时 LaunchServices 只会激活这个
+        // 测试实例（它连的是临时库、日期还锁在截图那天），看起来就像「真实数据都不见了」。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            NSApp.terminate(nil)
+        }
     }
 
     /// 验收用定时事件。正常启动时 environment.testHooks 全空，不会注册任何定时器。

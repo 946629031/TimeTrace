@@ -761,9 +761,10 @@ struct MainView: View {
                         .foregroundStyle(.secondary)
                 }
                 if pages.isEmpty {
-                    Text("该时段没有标签页数据（扩展未安装、未唤醒或页面不是 http/https）。")
+                    Text(emptyPageHint(for: row))
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 5) {
@@ -807,6 +808,27 @@ struct MainView: View {
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.07)))
         }
+    }
+
+    /// 面板空着时到底为什么空。
+    ///
+    /// 最常见的一种不是故障：这段发生在扩展第一次上报之前（装扩展 / 刚装完还没唤醒），
+    /// 库里根本没有对应的 URL 行，说「扩展未安装」会和「数据丢了」混为一谈。
+    private func emptyPageHint(for row: UsageSegmentRow) -> String {
+        let end = row.endedAt ?? Date()
+        if let firstPage = model.pageSummary.pages.first, end <= firstPage.startedAt {
+            return "这一段在当天最早的标签页记录（\(Self.hourMinute(firstPage.startedAt))）之前，"
+                + "那时扩展还没开始上报，所以没有 URL / 标题。"
+        }
+        return "该时段没有标签页数据（扩展未安装、未唤醒或页面不是 http/https）。"
+    }
+
+    private static func hourMinute(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.timeZone = .current
+        formatter.dateFormat = "HH:mm"
+        return formatter.string(from: date)
     }
 
     private static func timeString(_ date: Date) -> String {
