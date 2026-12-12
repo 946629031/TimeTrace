@@ -12,7 +12,6 @@ struct DiaryView: View {
     @State private var endTime: Date = Date()
     @State private var labelText: String = ""
     @State private var errorText: String?
-    @State private var didSeed = false
 
     /// 时间轴刻度：每小时 46pt，24 小时一屏放不下，靠滚动。
     private let hourHeight: CGFloat = 46
@@ -36,8 +35,9 @@ struct DiaryView: View {
                 .frame(height: 190)
         }
         .onAppear {
-            guard !didSeed else { return }
-            didSeed = true
+            // 每次切进这一页都把开始时间重置为「切过来的这一刻」。
+            // 切过来通常就是想记刚做完的一段事, 默认停在 09:00 或接着上一条的
+            // 结束都不如「现在」贴手; 想看别的日子靠顶部日期翻, 那时按历史规则播种。
             seedTimes()
         }
         .onChange(of: model.selectedDate) { _, _ in
@@ -135,18 +135,27 @@ struct DiaryView: View {
         return "合计 \(DurationFormat.human(seconds))"
     }
 
+    /// 播种「开始 / 结束」两个输入框。
+    ///
+    /// 看的是今天: 开始 = 此刻（切到本页的时间）, 结束顺延一小时。
+    /// 看的是别的日子: 接在这一天最后一条之后, 没记录就停在 09:00。
     private func seedTimes() {
         let calendar = Calendar.current
         let day = model.selectedDate
-        let earliest = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day) ?? day
+        let now = Date()
 
-        if let last = model.diaryEntries.last,
-           calendar.isDate(last.endAt, inSameDayAs: day) {
+        if calendar.isDate(now, inSameDayAs: day) {
+            startTime = now
+        } else if let last = model.diaryEntries.last,
+                  calendar.isDate(last.endAt, inSameDayAs: day) {
             startTime = last.endAt
         } else {
-            startTime = earliest
+            startTime = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day) ?? day
         }
-        endTime = startTime.addingTimeInterval(3600)
+
+        // 顺延一小时, 但不要越过当天最后一分钟, 否则「结束早于开始」会被当成输错
+        let lastMinute = calendar.date(bySettingHour: 23, minute: 59, second: 0, of: day) ?? day
+        endTime = min(startTime.addingTimeInterval(3600), lastMinute)
     }
 
     private func add() {
@@ -160,7 +169,9 @@ struct DiaryView: View {
         labelText = ""
         // 接着上一段往下记：下一段的开始就是这次的结束
         startTime = end
-        endTime = end.addingTimeInterval(3600)
+        let lastMinute = Calendar.current.date(bySettingHour: 23, minute: 59, second: 0,
+                                               of: model.selectedDate) ?? end
+        endTime = min(end.addingTimeInterval(3600), lastMinute)
     }
 
     // MARK: - 右栏：时间轴
@@ -206,14 +217,12 @@ struct DiaryView: View {
         }
     }
 
-    /// 滚到第一个事件前一小时，让事件落在视野中部而不是贴着顶边。
+    /// 滚到「开始时间」前一小时，让待记的这段落在视野里，而不是贴着顶边。
+    /// 跟着开始时间走而不是跟着第一个事件走: 切进来时开始时间就是此刻,
+    /// 用户想看到的是「我刚记的这段会画在哪」, 不是白天最早的那一条。
     private var scrollAnchorID: String {
-        guard let first = model.diaryBlocks.first else {
-            // 没有记录时停在早上 8 点，比停在 00:00 更接近日常
-            return "hour-8"
-        }
         let dayStart = UsageStatistics.dayRange(containing: model.selectedDate).start
-        let hour = Int(first.startAt.timeIntervalSince(dayStart) / 3600)
+        let hour = Int(startTime.timeIntervalSince(dayStart) / 3600)
         return "hour-\(max(0, hour - 1))"
     }
 
@@ -266,6 +275,7 @@ struct DiaryView: View {
         }
     }
 
+    /// 空轴提示跟着「开始时间」走，滚到哪儿提示就在哪儿，而不是钉在早上 8 点。
     private var emptyHint: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("这一天还没有自记")
@@ -276,7 +286,7 @@ struct DiaryView: View {
                 .foregroundStyle(.tertiary)
         }
         .padding(.leading, leftGutter + 8)
-        .padding(.top, topPadding + hourHeight * 8 + 14)
+        .padding(.top, yPosition(for: startTime) + 12)
     }
 
     private func yPosition(for date: Date) -> CGFloat {
