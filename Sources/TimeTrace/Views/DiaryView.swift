@@ -324,12 +324,15 @@ struct DiaryView: View {
         }
     }
 
-    /// 滚到「开始时间」前一小时，让待记的这段落在视野里，而不是贴着顶边。
-    /// 跟着开始时间走而不是跟着第一个事件走: 切进来时开始时间就是此刻,
-    /// 用户想看到的是「我刚记的这段会画在哪」, 不是白天最早的那一条。
+    /// 滚到焦点前一小时，让目标落在视野里而不是贴着顶边。
+    ///
+    /// 排序是「已有记录」优先于「开始时间」：切进本页时如果这一天已经记了几条，
+    /// 用户想先看到它们；一条都没有的话才定位到待记的这段（此刻）——
+    /// 否则凌晨切进来会看到一整屏空白，误以为记录丢了。
     private var scrollAnchorID: String {
         let dayStart = UsageStatistics.dayRange(containing: model.selectedDate).start
-        let hour = Int(currentStart.timeIntervalSince(dayStart) / 3600)
+        let focus = model.diaryBlocks.first?.startAt ?? currentStart
+        let hour = Int(focus.timeIntervalSince(dayStart) / 3600)
         return "hour-\(max(0, hour - 1))"
     }
 
@@ -413,37 +416,15 @@ struct DiaryView: View {
         // 与 DiaryStatistics 的最小可视时长保持一致：30 分钟 ≈ 23pt
         let height = max(hourHeight * 0.5, CGFloat(block.durationSeconds) / 3600 * hourHeight)
 
-        return VStack(alignment: .leading, spacing: 1) {
-            Text(block.label)
-                .font(.system(size: 11, weight: .semibold))
-                .lineLimit(height > 42 ? 2 : 1)
-            if height > 30 {
-                Text(DurationFormat.human(block.durationSeconds))
-                    .font(.system(size: 10))
-                    .opacity(0.82)
-                    .lineLimit(1)
-            }
-        }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .frame(width: columnWidth, height: height, alignment: .topLeading)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.accentColor)
+        return DiaryBlockView(
+            block: block,
+            columnWidth: columnWidth,
+            height: height,
+            center: CGPoint(x: x + columnWidth / 2, y: y + height / 2),
+            onExtend: { extendToNow(block.id) },
+            onEdit: { beginEditing(block.id) },
+            onDelete: { model.deleteDiaryEntry(id: block.id) }
         )
-        .help("\(block.label) · \(DurationFormat.human(block.durationSeconds))")
-        .contextMenu {
-            Button("更新到当前时间") { extendToNow(block.id) }
-                .disabled(!canExtendToNow(block))
-            Button("修改开始 / 结束时间…") { beginEditing(block.id) }
-            Divider()
-            Button("删除这条自记", role: .destructive) {
-                model.deleteDiaryEntry(id: block.id)
-            }
-        }
-        .position(x: x + columnWidth / 2, y: y + height / 2)
-        .id("block-\(block.id)")
     }
 
     // MARK: - 底部：当天列表
@@ -511,14 +492,110 @@ struct DiaryView: View {
         }
     }
 
-    private func canExtendToNow(_ block: DiaryBlock) -> Bool {
-        Date() > block.startAt
-    }
-
     private func beginEditing(_ id: Int64) {
         guard let entry = model.diaryEntries.first(where: { $0.id == id }) else { return }
         errorText = nil
         editingEntry = entry
+    }
+}
+
+/// 时间轴上的一块。鼠标悬停时把「开始 …… 结束」贴到色块两端。
+///
+/// 试过把时刻画到色块外侧，两个问题躲不掉：左边的落进刻度区，和刻度数字糊在一起；
+/// 并排时右边的又会压住相邻那块的字。所以时间放在色块**内部的两端** ——
+/// 位置就是用户想看的「条的头和尾」，且永远不遮挡别的东西、也不会被视口裁掉。
+private struct DiaryBlockView: View {
+    let block: DiaryBlock
+    let columnWidth: CGFloat
+    let height: CGFloat
+    let center: CGPoint
+    let onExtend: () -> Void
+    let onEdit: () -> Void
+    let onDelete: () -> Void
+
+    @State private var isHovering = false
+
+    private var startText: String {
+        DiaryTimeFormat.hhmm(block.startAt)
+    }
+
+    private var endText: String {
+        DiaryTimeFormat.hhmm(block.startAt.addingTimeInterval(TimeInterval(block.durationSeconds)))
+    }
+
+    var body: some View {
+        blockContent
+            .position(x: center.x, y: center.y)
+            .zIndex(isHovering ? 1 : 0)
+            .id("block-\(block.id)")
+    }
+
+    private var blockContent: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            if isHovering {
+                timeRow
+            } else {
+                Text(block.label)
+                    .font(.system(size: 11, weight: .semibold))
+                    .lineLimit(height > 42 ? 2 : 1)
+            }
+
+            if height > 30 {
+                if isHovering {
+                    // 够高的块: 第一行让给时间, 第二行留「内容 · 时长」, 悬停时信息不减少
+                    Text("\(block.label) · \(DurationFormat.human(block.durationSeconds))")
+                        .font(.system(size: 10))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .opacity(0.85)
+                } else {
+                    Text(DurationFormat.human(block.durationSeconds))
+                        .font(.system(size: 10))
+                        .opacity(0.82)
+                        .lineLimit(1)
+                }
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .frame(width: columnWidth, height: height, alignment: .topLeading)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.accentColor)
+        )
+        .help("\(block.label) · \(DurationFormat.human(block.durationSeconds))")
+        .onHover { inside in
+            withAnimation(.easeOut(duration: 0.12)) { isHovering = inside }
+        }
+        .contextMenu {
+            Button("更新到当前时间", action: onExtend)
+                .disabled(Date() <= block.startAt)
+            Button("修改开始 / 结束时间…", action: onEdit)
+            Divider()
+            Button("删除这条自记", role: .destructive, action: onDelete)
+        }
+    }
+
+    /// 开始时间贴左、结束时间贴右。
+    /// 只有一行高的短块没有第二行可用，就把内容夹在两个时间中间，免得悬停时认不出是哪条。
+    private var timeRow: some View {
+        HStack(spacing: 4) {
+            Text(startText)
+            Spacer(minLength: 4)
+            if height <= 30 {
+                Text(block.label)
+                    .font(.system(size: 10, weight: .medium))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .layoutPriority(-1)
+                Spacer(minLength: 4)
+            }
+            Text(endText)
+        }
+        .font(.system(size: 10, weight: .medium))
+        .monospacedDigit()
+        .opacity(0.92)
     }
 }
 
