@@ -77,6 +77,14 @@ if [ -f "Resources/AppIcon.icns" ]; then
   /usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string AppIcon" "$APP_DIR/Contents/Info.plist" >/dev/null
 fi
 
+# 聚焦/启动台/程序坞读的是本地化后的显示名。没有 .lproj 时 Spotlight 会退回文件名
+# 「TimeTrace」，中文搜「时迹」搜不到，所以补一份 zh_CN 的 InfoPlist.strings。
+mkdir -p "$APP_DIR/Contents/Resources/zh_CN.lproj"
+cat > "$APP_DIR/Contents/Resources/zh_CN.lproj/InfoPlist.strings" <<'STRINGS'
+"CFBundleName" = "时迹";
+"CFBundleDisplayName" = "时迹";
+STRINGS
+
 # Ad-hoc 签名：本机构建、本机运行，足够；也便于 TCC/通知等系统服务识别。
 if command -v codesign >/dev/null 2>&1; then
   codesign --force --identifier "$BUNDLE_ID" --sign - "$APP_DIR" >/dev/null 2>&1 \

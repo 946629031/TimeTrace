@@ -10,7 +10,10 @@ cd "$(dirname "$0")"
 
 HOST_NAME="com.timetrace.timetrace"
 # 优先用 /Applications 里的安装副本：它不会在重建时被删掉，Chrome 拉 host 不会撞上空档。
-if [ -x "/Applications/TimeTrace.app/Contents/MacOS/TimeTraceNativeHost" ]; then
+# 安装副本的目录名是中文「时迹.app」（聚焦能按中文搜到），老的 ASCII 名兼容一下。
+if [ -x "/Applications/时迹.app/Contents/MacOS/TimeTraceNativeHost" ]; then
+  APP_DIR="/Applications/时迹.app"
+elif [ -x "/Applications/TimeTrace.app/Contents/MacOS/TimeTraceNativeHost" ]; then
   APP_DIR="/Applications/TimeTrace.app"
 else
   APP_DIR="$PWD/TimeTrace.app"
