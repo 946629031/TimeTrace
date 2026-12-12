@@ -501,6 +501,41 @@ flowchart LR
 2. 若激活的应用与当前开片段的应用键相同 → 直接忽略，不产生新行。
 3. 关闭片段时若有效时长 <1 秒 → 删除该行（快速 Alt-Tab 噪声），不写 0 秒记录。
 4. 闲置后恢复、暂停后恢复会开启**新**片段，即使应用没变——这是语义正确的拆分，不是重复。
+   空隙远大于接续阈值 (§7.1), 不会被合并。
+5. **写入时接续** (v0.8.1): 相邻两行、同一个应用 (Chrome 还要求同一个 URL) 的重复,
+   根因是短暂切到不记录的应用 (Dock/控制中心/通知中心) 又切回来。这类空隙只有几秒,
+   中间没有任何别的应用行。处理办法是在写入新段时接续上一条, 而不是事后改历史: 见 §7.1。
+
+### 7.1 段接续 (写入时合并, v0.8.1)
+
+只作用于**新写入的段**; 已经落库的历史行一条不改, 也不提供回填入口。判定流程:
+
+```mermaid
+flowchart TD
+    A[要开新段] --> B{最近一条已闭合段?}
+    B -- 没有 --> N[插入新行]
+    B -- 有 --> C{同一个应用?}
+    C -- 否 --> N
+    C -- 是 --> D{空隙在 0~10 秒?}
+    D -- 否 --> N
+    D -- 是 --> E{是 Chrome?}
+    E -- 否 --> Y[重开上一条, 沿用原 id 与 started_at]
+    E -- 是 --> F{当前 URL key == 上一条 URL key?}
+    F -- 否 / 任一侧拿不到 --> N
+    F -- 是 --> Y
+```
+
+- **应用层**: `MonitorEngine.startSegment` 先调 `tryReuseLastSegment(...)`, 用 `AppIdentity.key`
+  判同一个应用; Chrome 额外要求 `currentPageURLKey` 等于库里 `lastPageURLKey(appUsageID:)`。
+  任一侧拿不到 URL 就不接续, 宁可多一行也不错合并。
+- **页面层**: `TabMonitor` 记住刚封口的页面段, `openForPending` 时 URL 归一值相同且空隙合格
+  就 `reopenPage`。中间出现 `page_gap` 或别的页面会清空记忆, 避免跨过有记录的时间段重复计数。
+- **时长**: 复用后单调时钟基线回溯到上一条的 `started_at`, 所以最终时长 = 现在 - 原起点,
+  **空隙计入**。这是明确选择: ≤10 秒的空档当作同一段活动的一部分, 不单独记为空闲。
+- **保护**: 接续来的段关闭时不再受 `<1s` 噪声删除规则约束, 否则会连带丢掉历史那段真实记录。
+- **阈值**: `RecordContinuity.maxReuseGap = 10` 在 core 里单一来源, 两个状态机共用。
+- **代价**: 物理写入次数不再能从 app_usage 行数反推。对账与导出读到的是合并后的行,
+  与用户看到的明细一致, 这是有意的取舍。
 
 ## 8. 记录范围策略
 
@@ -542,7 +577,7 @@ Chrome 与 App 之间只走本机 Unix domain socket(文件权限 0600), 不监�
 | --- | --- |
 | `Sources/TimeTraceCore/Support.swift` | AppIdentity、记录策略、状态枚举、时钟、时间格式、日志 |
 | `Sources/TimeTraceCore/SettingsStore.swift` | 偏好枚举与 UserDefaults 读写(ADR-030) |
-| `Sources/TimeTraceCore/Database.swift` | SQLite 封装、schema v1~v5 迁移、读写/封口查询(含自记原地更新) |
+| `Sources/TimeTraceCore/Database.swift` | SQLite 封装、schema v1~v6 迁移、读写/封口查询(含自记原地更新与段接续的重开) |
 | `Sources/TimeTraceCore/Statistics.swift` | 日界裁剪、按应用聚合、明细行 |
 | `Sources/TimeTraceCore/BoardStatistics.swift` | 24 小时/按天分桶并配平 |
 | `Sources/TimeTraceCore/CategoryStatistics.swift` | 全天四类合成(减法兜底) |

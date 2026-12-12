@@ -66,6 +66,10 @@ open -a "时迹"    # 运行安装副本；open TimeTrace.app 跑项目内副本
 - 时间：业务时长用单调时钟（`DispatchTime`），墙钟只做展示/跨日裁剪，并对回拨做钳制。
 - 写库：只在状态变化时写 `app_usage`；唯一周期写入是 `meta` 心跳（默认 15 秒，单行）。
   **禁止按秒写业务表。**
+- 相邻同应用 (Chrome 还要求同 URL) 且空隙 ≤10 秒的新段, 走**写入时接续**:
+  `MonitorEngine.startSegment` 与 `TabMonitor.openForPending` 都先尝试重开刚封口的那一条,
+  不要事后回填历史行。阈值只在 `RecordContinuity.maxReuseGap` 定义一处;
+  任一 URL 拿不到就不合并, 跨 `page_gap` 不合并。改这块必须同时跑自测里的接续用例。
 - 资源：新增通知/定时器必须在 stop/deinit 里移除；监听注册要幂等（`started` 标志）。
 - UI 文案用中文，原生控件优先，不做管理后台式设计。
 - 标签页侧（Phase 2）：
