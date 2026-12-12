@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import TimeTraceCore
 
 @MainActor
@@ -39,7 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let model = AppModel(engine: engine, database: database)
         self.model = model
 
-        let windowController = MainWindowController(model: model)
+        let windowController = MainWindowController(model: model, logger: logger)
         self.windowController = windowController
 
         let menuBar = MenuBarController(
@@ -53,6 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.monitor = monitor
         monitor.start()
         scheduleTestHooks()
+        scheduleSnapshotIfNeeded()
 
         if environment.testMode {
             NSApp.setActivationPolicy(.accessory)
@@ -81,6 +83,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showMainWindow() {
         windowController?.show()
+    }
+
+    /// 验收辅助：把真实主窗口内容渲染成 PNG（无录屏权限时用来检查界面）。
+    /// 仅当设置了 TIMETRACE_SNAPSHOT_PATH 才执行。
+    private func scheduleSnapshotIfNeeded() {
+        guard let path = environment.snapshotPath else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, let model = self.model else { return }
+                if self.environment.snapshotDayOffset != 0,
+                   let date = Calendar.current.date(byAdding: .day, value: -self.environment.snapshotDayOffset, to: Date()) {
+                    model.selectedDate = date
+                }
+                model.refresh()
+                // 等 SwiftUI 把新日期/数据渲染进窗口后再截图。
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                    MainActor.assumeIsolated {
+                        self?.captureSnapshot(to: path)
+                    }
+                }
+            }
+        }
+    }
+
+    private func captureSnapshot(to path: String) {
+        guard let window = windowController?.window,
+              let view = window.contentView,
+              view.bounds.width > 0 else {
+            logger?.log("界面快照失败：主窗口不可见", tag: "ERROR")
+            return
+        }
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+            logger?.log("界面快照失败：无法创建位图", tag: "ERROR")
+            return
+        }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        guard let png = rep.representation(using: .png, properties: [:]) else {
+            logger?.log("界面快照失败：PNG 编码失败", tag: "ERROR")
+            return
+        }
+        do {
+            try png.write(to: URL(fileURLWithPath: path))
+            logger?.log("界面快照已写入 \(path)（selected=\(model?.selectedDate ?? Date())）")
+        } catch {
+            logger?.log("界面快照写入失败：\(error)", tag: "ERROR")
+        }
     }
 
     /// 验收用定时事件。正常启动时 environment.testHooks 全空，不会注册任何定时器。

@@ -10,6 +10,8 @@ struct AppEnvironment {
     let heartbeatInterval: Double
     let testMode: Bool
     let testHooks: TestHooks
+    let snapshotPath: String?
+    let snapshotDayOffset: Int
 
     /// 仅测试/验收使用的定时事件，正常启动全部为 nil。
     /// 触发的是与界面按钮、系统通知完全相同的 engine 方法。
@@ -60,7 +62,9 @@ struct AppEnvironment {
             idleThreshold: idle,
             heartbeatInterval: heartbeat,
             testMode: testMode,
-            testHooks: hooks
+            testHooks: hooks,
+            snapshotPath: env["TIMETRACE_SNAPSHOT_PATH"],
+            snapshotDayOffset: Int(env["TIMETRACE_SNAPSHOT_DAY_OFFSET"] ?? "") ?? 0
         )
     }
 

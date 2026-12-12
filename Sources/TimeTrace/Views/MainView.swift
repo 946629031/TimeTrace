@@ -142,7 +142,7 @@ struct MainView: View {
                     .foregroundStyle(.secondary)
             }
 
-            if model.status == .running, model.liveSeconds > 0, let app = model.currentAppName {
+            if model.isViewingToday, model.status == .running, model.liveSeconds > 0, let app = model.currentAppName {
                 HStack(spacing: 6) {
                     Image(systemName: "record.circle")
                         .foregroundStyle(.red)
