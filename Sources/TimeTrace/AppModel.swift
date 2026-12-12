@@ -137,4 +137,30 @@ final class AppModel: ObservableObject {
         guard let bundleID = row.bundleID else { return false }
         return ChromeIntegration.bundleIDs.contains(bundleID)
     }
+
+    /// 明细行"应用"列的显示名。
+    ///
+    /// Chrome 记录会带上这段里占用最久的标签页，例如 `Google Chrome — GitHub · TimeTrace`。
+    /// 取不到的标题时退化为域名，连页面都没有则保持 `Google Chrome`。
+    func displayName(for row: UsageSegmentRow) -> String {
+        guard Self.isChromeRow(row) else { return row.appName }
+        guard let page = dominantPage(for: row) else { return row.appName }
+
+        let title = page.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let label = title.isEmpty ? page.domain : title
+        return "\(row.appName) — \(label)"
+    }
+
+    /// 该 app_usage 片段里最"占时间"的那条页面记录。
+    ///
+    /// 先用 `app_usage_id` 精确关联（同一时刻相邻片段的时间可能重叠，按时间取会串页），
+    /// 外键缺失（老数据/扩展重启）时才退回按时间重叠匹配。
+    private func dominantPage(for row: UsageSegmentRow) -> PageUsageRow? {
+        let linked = pageSummary.pages.filter { $0.appUsageID == row.id }
+        let candidates = linked.isEmpty ? pages(overlapping: row) : linked
+        return candidates.max { lhs, rhs in
+            if lhs.durationSeconds == rhs.durationSeconds { return lhs.startedAt > rhs.startedAt }
+            return lhs.durationSeconds < rhs.durationSeconds
+        }
+    }
 }

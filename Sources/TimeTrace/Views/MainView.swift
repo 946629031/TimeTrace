@@ -368,16 +368,19 @@ struct MainView: View {
             } else {
                 Table(model.summary.segments, selection: $selectedSegmentID) {
                     TableColumn("应用") { row in
-                        Text(row.appName).lineLimit(1)
+                        Text(model.displayName(for: row))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .help(model.displayName(for: row))
                     }
-                    .width(min: 140, ideal: 220)
+                    .width(min: 180, ideal: 250)
 
                     TableColumn("开始") { row in
                         Text(Self.timeString(row.startedAt))
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                     }
-                    .width(min: 64, ideal: 80)
+                    .width(min: 64, ideal: 76)
 
                     TableColumn("结束") { row in
                         if row.isOpen {
@@ -389,13 +392,13 @@ struct MainView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    .width(min: 64, ideal: 80)
+                    .width(min: 64, ideal: 76)
 
                     TableColumn("时长") { row in
                         Text(DurationFormat.human(row.durationSeconds))
                             .monospacedDigit()
                     }
-                    .width(min: 80, ideal: 100)
+                    .width(min: 80, ideal: 90)
                 }
                 .tableStyle(.inset)
                 .padding(.horizontal, 12)

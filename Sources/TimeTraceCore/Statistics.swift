@@ -46,6 +46,7 @@ public enum UsageStatistics {
     /// - 裁剪用真实日期比较（DateInterval），不按字符串截断，天然支持任意时区与跨日。
     /// - 进行中的记录以 `now` 作为临时结束时间，因此今日总时长是"实时"的。
     /// - 明细行展示的是"该天内的片段"（跨日记录会被切成两行看），保证明细之和 == 总时长。
+    /// - 明细行按开始时间**倒序**返回（最新在最上面）；应用汇总仍按总时长降序。
     public static func summary(records: [AppUsageRecord],
                                range: DateInterval,
                                now: Date) -> UsageSummary {
@@ -97,7 +98,13 @@ public enum UsageStatistics {
             return lhs.seconds > rhs.seconds
         }
 
-        return UsageSummary(range: range, totalSeconds: total, apps: apps, segments: rows)
+        // 明细按"最新在最上面"展示：开始时间倒序，同一时刻用 id 倒序兜底，保证顺序稳定。
+        let segments = rows.sorted { lhs, rhs in
+            if lhs.startedAt == rhs.startedAt { return lhs.id > rhs.id }
+            return lhs.startedAt > rhs.startedAt
+        }
+
+        return UsageSummary(range: range, totalSeconds: total, apps: apps, segments: segments)
     }
 
     /// 本地日界。历史查询、跨日裁剪全部基于它。

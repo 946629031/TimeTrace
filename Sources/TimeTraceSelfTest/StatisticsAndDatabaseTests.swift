@@ -26,6 +26,23 @@ func runStatisticsTests(_ t: TestHarness) {
         t.equal(summary.segments.count, 3)
     }
 
+    t.test("明细行按开始时间倒序（最新在最上面）") {
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        let records = [
+            record(id: 1, app: "Safari", bundle: "com.apple.Safari", start: base, end: base.addingTimeInterval(100), duration: 100),
+            record(id: 2, app: "Chrome", bundle: "com.google.Chrome", start: base.addingTimeInterval(100), end: base.addingTimeInterval(150), duration: 50),
+            record(id: 3, app: "Terminal", bundle: "com.apple.Terminal", start: base.addingTimeInterval(150), end: base.addingTimeInterval(200), duration: 50)
+        ]
+        let range = DateInterval(start: base.addingTimeInterval(-10), duration: 400)
+        let summary = UsageStatistics.summary(records: records, range: range, now: base.addingTimeInterval(200))
+
+        t.equal(summary.segments.count, 3)
+        t.equal(summary.segments.map(\.id), [3, 2, 1])
+        // 应用汇总仍是时长降序，不受明细排序影响。
+        t.equal(summary.apps.count, 3)
+        t.equal(summary.apps[0].appName, "Safari")
+    }
+
     t.test("跨日记录按本地日界裁剪，两日之和等于原记录") {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Asia/Shanghai")!
