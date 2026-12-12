@@ -35,4 +35,17 @@ func runSupportTests(_ h: TestHarness) {
         h.equal(messages.count, 8, "完整行数")
         h.equal(Set(messages), expected, "日志内容")
     }
+
+    h.test("记录策略: Finder 不再记录, 中英文名称也能挡住") {
+        h.expect(!AppPolicy.shouldRecord(AppIdentity(name: "访达", bundleID: "com.apple.finder")),
+                 "带 bundle id 的 Finder 应被忽略")
+        h.expect(!AppPolicy.shouldRecord(AppIdentity(name: "访达", bundleID: nil)),
+                 "中文名称回退也应忽略")
+        h.expect(!AppPolicy.shouldRecord(AppIdentity(name: "Finder", bundleID: nil)),
+                 "英文名称回退也应忽略")
+        h.expect(AppPolicy.shouldRecord(safari), "普通应用照常记录")
+        h.expect(!AppPolicy.shouldRecord(selfApp), "时迹自身仍不记录")
+        h.expect(!AppPolicy.shouldRecord(AppIdentity(name: "Dock", bundleID: "com.apple.dock")),
+                 "系统 UI 仍不记录")
+    }
 }

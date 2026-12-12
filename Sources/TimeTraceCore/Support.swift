@@ -31,12 +31,14 @@ public struct AppIdentity: Equatable, Sendable {
 public enum AppPolicy {
     /// 不记录的应用。
     ///
-    /// - 自身：打开时迹面板查看统计不应计入"使用某 APP 的时长"，否则统计会自我污染。
-    /// - 系统 UI 进程：Dock/控制中心/通知中心/登录窗口/屏保不属于用户"使用应用"的时长。
-    /// - Finder 不在此列：桌面与 Finder 窗口是真实使用场景，照常记录（关闭主窗口回到桌面时
-    ///   前台就是 Finder）。
+    /// - 自身: 打开时迹面板查看统计不应计入"使用某 APP 的时长", 否则统计会自我污染。
+    /// - 系统 UI 进程: Dock/控制中心/通知中心/登录窗口/屏保不属于用户"使用应用"的时长。
+    /// - Finder (2026-12-13 起, 用户要求): 桌面与 Finder 窗口不再产生 app_usage 行。
+    ///   切到 Finder 会封口当前片段; 切回原应用时若空隙 ≤10 秒会走写入时接续 (ADR-033),
+    ///   所以桌面停留不会被算进任何应用, 短暂回桌面也不会把原应用拆成两行。
     public static let ignoredBundleIDs: Set<String> = [
         "com.timetrace.TimeTrace",
+        "com.apple.finder",
         "com.apple.dock",
         "com.apple.controlcenter",
         "com.apple.notificationcenterui",
@@ -46,8 +48,11 @@ public enum AppPolicy {
         "com.apple.UserNotificationCenter"
     ]
 
-    /// 自身在没有 bundle id 时的名称回退。
-    private static let ignoredNames: Set<String> = ["TimeTrace", "时迹", "时迹 TimeTrace"]
+    /// 没有 bundle id 时的名称回退。Finder 在少数环境里拿不到 bundle id,
+    /// 中英文名称都要挡住, 否则策略会因系统语言而漂移。
+    private static let ignoredNames: Set<String> = [
+        "TimeTrace", "时迹", "时迹 TimeTrace", "Finder", "访达"
+    ]
 
     public static func shouldRecord(_ app: AppIdentity) -> Bool {
         if let bundleID = app.bundleID, ignoredBundleIDs.contains(bundleID) {

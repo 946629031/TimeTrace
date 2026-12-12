@@ -328,6 +328,28 @@ func runMonitorEngineTests(_ t: TestHarness) {
         t.equal(try db.segmentCount(), 3, "Safari / Terminal / Safari 不能跨过中间应用合并")
     }
 
+    t.test("切到 Finder：不写行、封口当前段，切回时接续") {
+        let finder = AppIdentity(name: "访达", bundleID: "com.apple.finder")
+        let (engine, db, clock) = try makeEngine()
+        engine.bootstrap(frontmost: safari, idleSeconds: 0)
+        let firstID = try t.unwrap(try db.openSegments().first?.id)
+        clock.advance(10)
+        engine.noteFrontmost(finder)
+
+        t.equal(try db.segmentCount(), 1, "Finder 不应写行")
+        t.expect(try db.openSegments().isEmpty, "切到 Finder 应封口当前段")
+
+        clock.advance(4)
+        engine.noteFrontmost(safari)
+        clock.advance(3)
+        engine.shutdown()
+
+        let rows = try db.records(overlapping: recentRange(now: clock.now))
+        t.equal(rows.count, 1, "短暂回桌面不应把原应用拆成两行")
+        t.equal(rows.first?.id, firstID)
+        t.equal(rows.first?.durationSeconds, 17, "10 + 4 秒桌面 + 3 秒")
+    }
+
     t.test("不接续：Chrome 拿不到页面 URL 时宁可不合并") {
         let (engine, db, clock) = try makeEngine()
         engine.bootstrap(frontmost: chrome, idleSeconds: 0)   // 未注入 currentPageURLKey
