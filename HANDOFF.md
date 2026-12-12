@@ -1,13 +1,13 @@
 # HANDOFF — 收工记录
 
-更新时间: 2026-12-13 01:05 (应用图标 v0.4.1)
+更新时间: 2026-12-13 01:20 (看板页 v0.5.0)
 
 ## 当前阶段
 
 **Phase 2 (Chrome 标签页记录) 已真实跑通**; **Phase 3 第一项「页面分类」已实现并验收 (v0.3.0)**;
 **v0.3.1 解决「App 在应用列表里找不到」**; **v0.4.0 让明细每一行都能右键分类, 并给出全天四类汇总**;
-**v0.4.1 补上 app 图标** (之前 `Resources/` 是空的, `Info.plist` 也没有 `CFBundleIconFile`)。
-下一个建议: 偏好设置窗口 (含"登录时启动") → 左栏排版修复 → 7/30 天趋势图。
+**v0.4.1 补上 app 图标**; **v0.5.0 加看板页** (顶部左上角「看板 / 明细」切换, 看板为默认页)。
+下一个建议: 偏好设置窗口 (含"登录时启动") → 看板加 30 天视图/时间线 → CSV 导出。
 
 ## 本次完成
 
@@ -52,6 +52,14 @@
   `Resources/AppIcon.icns` (~900KB, 已提交). 小尺寸降级: ≤32px 线宽 ×2.4 且去掉时针/小点,
   ≤64px 去掉时针. `build.sh` 装配时复制 icns + 写 `CFBundleIconFile` (不用 `CFBundleIconName`),
   icns 缺失自动重画; 装完 `lsregister -f`, 必要时 `killall iconservicesagent` 刷缓存.
+- 看板 v0.5.0 (ADR-022): 顶部左上角 `Picker(.segmented)` 切「看板 / 明细」, 看板默认;
+  看板四块 (指标卡 + 分类环 / 24 小时活跃柱 / 应用·站点排行 / 近 7 天趋势); 明细页原左右栏保留.
+- 分桶在 core `BoardStatistics`: `hourlyBuckets` 切已裁剪片段并按同口径配平 (余数补给小数最大桶),
+  保证「24 根柱子之和 == 当日总时长」; `dailyBuckets` 直接对每天调 `UsageStatistics.summary`.
+- 图表全自绘 (`Shape` / `Canvas` / `GeometryReader`), 不引 Swift Charts, 不加任何第三方包.
+- 分类配色抽 `CategoryPalette`, 明细 / 网站排行 / 看板共用; 前两者改成转调它.
+- 自测 59 → **63** (小时分桶 3 项: 跨小时按比例 / 跨日裁剪 / 进行中收口; 7 天趋势 1 项).
+- 截图: `docs/images/ui-board.png` (看板, 980×640 默认窗口) + `docs/images/ui-detail.png` (带标签的明细页).
 - 验证: `NSWorkspace.icon(forFile:)` 取到的 reps 含 16～1024 全套, 渲染出来的就是自绘时钟图标;
   `plist CFBundleIconFile = AppIcon`, 安装副本 `Resources/AppIcon.icns` 906636 字节.
 
@@ -100,10 +108,16 @@
 | 单实例守卫 | 运行中直启安装副本 → 打印 `[SINGLE] 已有实例在运行（pid=93631）…退出`, 进程数仍为 1, 日志行完整无乱码 |
 | 聚焦可见性 | `mdfind -onlyin /Applications 时迹` → `/Applications/时迹.app`; `mdls kMDItemDisplayName` = 时迹 |
 | app 图标 | `CFBundleIconFile=AppIcon`; `Resources/AppIcon.icns` 906KB; `NSWorkspace.icon(forFile:)` 返回 16～1024 全套 rep, 渲染图即自绘时钟 |
+| 看板截图 | 默认 980×640 窗口, 内容完整无滚动条; 应用/站点排行与明细页数字一致 (WorkBuddy 19m28s、Chrome 15m56s、notebook 4m27s) |
+| 看板对账 | 12-12 看板 57m44s == 明细 totalSeconds; 与 SQL `sum(duration_seconds)=69m18s` 差 694s, 正是 WorkBuddy 23:55 那段跨到 12-13 的部分 (已按日裁剪, 非 bug) |
+| 明细页未受影响 | 临时把默认页改成 `.detail` 截图确认: 左栏排行、右栏表格、行内分类标签都在, 之后再改回 `.board` |
 
 ## 最近 commit
 
 ```
+(v0.5.0 待提交)
+2436c5c docs: v0.4.1 应用图标与 ADR-021
+3fc99b8 feat(build): 自绘 app 图标（矢量脚本生成 icns）并装配进 bundle
 e8395d4 docs: v0.4.0 两层分类、ADR-020 与重拍截图
 bd56bec feat(ui): 明细/按应用右键分类与今日分类汇总
 78f3791 feat(core): 应用分类 schema v4 与全天四类统计
@@ -130,16 +144,18 @@ a3ba57f feat(core): 标签页事件协议、schema v2 与页面记录模型
 
 ## 未提交变更
 
-v0.4.1: `build.sh`(版本 0.4.1 + 图标装配/自动重画) / `scripts/make-app-icon.swift`(新) /
-`scripts/make-icon.sh`(新) / `Resources/AppIcon.icns`(新, 二进制) / README / AGENTS / TASKS /
-CHANGELOG / DECISIONS(ADR-021) / HANDOFF。
+v0.5.0: `Sources/TimeTraceCore/BoardStatistics.swift`(新) / `Sources/TimeTrace/Views/BoardView.swift`(新) /
+`Sources/TimeTrace/Views/CategoryPalette.swift`(新) / `Sources/TimeTrace/AppModel.swift` /
+`Sources/TimeTrace/Views/MainView.swift` / `Sources/TimeTraceSelfTest/BoardTests.swift`(新) /
+`Sources/TimeTraceSelfTest/main.swift` / `build.sh`(0.5.0) / `docs/images/ui-board.png` 与 `ui-detail.png`(新) /
+README / AGENTS / TASKS / CHANGELOG / DECISIONS(ADR-022) / HANDOFF。
 
 ## 下一步具体操作
 
 1. **先让真人跑一遍 REPORT P2-5 的 9 步**, 确认 `page_usage` 有行、时长合理、切走不再增长。
 2. 若排行数字与 Chrome 应用时长差距过大, 先看日志里的 `no-tab-event` / `unsupported-url` 间隙占比。
-3. 然后进 Phase 3: 偏好设置(闲置阈值 + 登录时启动) → 左栏排版(默认窗口高度下「页面 Top」与对账行要滚动)
-   → 7/30 天趋势(此时引入 Swift Charts) → CSV/JSON 导出。
+3. 然后进 Phase 3: 偏好设置(闲置阈值 + 登录时启动) → 看板加 30 天/月视图与时间线
+   → 明细页左栏排版(默认高度下「页面 Top」与对账行仍要滚动) → CSV/JSON 导出。
 
 ## 接手提示
 

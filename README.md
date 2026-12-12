@@ -3,13 +3,21 @@
 本地优先的 macOS 前台应用时间记录器。Phase 1 记录前台 APP 使用时长、SQLite 本地持久化、今日/历史统计、菜单栏暂停与恢复;
 Phase 2 加入 **Chrome 标签页级记录**(URL/标题/域名/时长)与网站排行。
 
-![今日界面](docs/images/ui-today.png)
+![看板页](docs/images/ui-board.png)
+
+**看板页（默认页）**：总时长 / 已归类 / Chrome 三张指标卡、分类占比环、24 小时活跃柱、
+应用与站点排行（按分类着色）、近 7 天趋势。顶部左上角「看板 / 明细」切换。
+
+明细页保留原来的左栏排行与逐条明细：
+
+![明细页](docs/images/ui-detail.png)
 
 Phase 2 的网站排行（真实窗口渲染）：
 
 ![网站排行](docs/images/ui-sites.png)
 
-> 左栏在默认窗口高度下需要滚动才能看完「页面 Top」与对账行；把窗口拉高即可。
+> 明细页的左栏在默认窗口高度下仍需滚动才能看完「页面 Top」与对账行；把窗口拉高即可。
+> 看板页在默认 980×640 窗口里刚好放得下，缩小到最小尺寸时需要滚动。
 
 ## 当前能力
 
@@ -47,6 +55,14 @@ Phase 2 的网站排行（真实窗口渲染）：
   `docs/classify.md`；App 只负责存、展示、以及右键手改（手改优先，打标不会覆盖）。
 - 「网站排行」每行显示该域名下占时最久的那一类，标题下方给出四类时长；
   「页面 Top」与 Chrome 明细里的每条标签页也能右键改分类。
+
+### 看板（Phase 3）
+
+- 顶部左上角「看板 / 明细」两页，看板是默认页：先看整体，再进明细逐条对账。
+- 看板四块：三张指标卡 + 分类环；24 小时活跃柱（按本地整点分桶，柱之和 == 当日总时长）；
+  应用 / 站点排行（按分类着色，灰 = 未分类）；近 7 天趋势（以所选日结束，选中日高亮）。
+- 数字口径与明细页完全一致：都从同一批片段与页面记录算出来，不存在两套统计。
+- 全部自绘（`Shape` / `Canvas`），**不引入 Swift Charts 或任何第三方包**。
 
 ## 环境要求
 
@@ -121,7 +137,7 @@ open -a "时迹"   # 时迹要在运行
 ## 测试
 
 ```bash
-./test.sh           # 59 个自测用例（24 项 Phase 1 + 23 项 Phase 2 + 11 项分类/日志）
+./test.sh           # 63 个自测用例（24 项 Phase 1 + 23 项 Phase 2 + 11 项分类 + 5 项看板/日志）
 ```
 
 > 本机只有 Command Line Tools，**没有 XCTest.framework**，`swift test` 会报 `XCTest not available`。
@@ -200,7 +216,7 @@ Resources/AppIcon.icns      app 图标（由脚本生成，已提交；缺失时
 scripts/                    验收脚本（假 Native Messaging 客户端）与图标生成（make-icon.sh）
 Tests/                      已移除（CLT 无 XCTest，见 ADR-009）
 docs/design.md              架构、状态机、数据库、时序
-docs/images/                真实界面截图
+docs/images/                真实界面截图（ui-board 看板页 / ui-detail 明细页 / ui-today 旧版明细 / ui-sites 网站排行）
 ```
 
 ## 文档
