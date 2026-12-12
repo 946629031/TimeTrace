@@ -75,6 +75,14 @@ struct MainView: View {
         }
         .frame(minWidth: 860, minHeight: 580)
         .background(Color(nsColor: .windowBackgroundColor))
+        .sheet(item: $model.dataSheet) { sheet in
+            switch sheet {
+            case .exportDay:
+                ExportSheet(model: model)
+            case .importAnalysis:
+                ImportSheet(model: model)
+            }
+        }
     }
 
     // MARK: - 顶部
@@ -187,14 +195,37 @@ struct MainView: View {
 
             Spacer()
 
+            Button {
+                model.dataSheet = .exportDay
+            } label: {
+                Label("导出", systemImage: "square.and.arrow.up")
+                    .font(.caption)
+            }
+            .buttonStyle(.borderless)
+            .fixedSize()
+            .help("把这一天的数据导出成 JSON，附带交给 AI 的提示词")
+
+            Button {
+                model.dataSheet = .importAnalysis
+            } label: {
+                Label("导入", systemImage: "square.and.arrow.down")
+                    .font(.caption)
+            }
+            .buttonStyle(.borderless)
+            .fixedSize()
+            .help("导入 AI 分析好的 JSON（只写库，暂不显示）")
+
             if let error = model.loadError {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
                     .foregroundStyle(.red)
+                    .lineLimit(1)
             } else {
                 Text("仅统计前台应用 · 闲置不计入 · 数据只保存在本机")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .layoutPriority(-1)
             }
         }
         .padding(.horizontal, 20)

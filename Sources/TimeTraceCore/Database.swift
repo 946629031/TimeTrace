@@ -54,6 +54,58 @@ public struct MonitorSessionRecord: Identifiable, Equatable, Sendable {
     public let note: String?
 }
 
+/// 一次「导入 agent 分析结果」的批次。原始 JSON 整份留着，方便回溯当时模型看到了什么。
+public struct AnalysisRunRecord: Identifiable, Equatable, Sendable {
+    public let id: Int64
+    /// 本地日期 `yyyy-MM-dd`，与导出包里的 `day` 一致。
+    public let day: String
+    public let importedAt: Date
+    /// 来源说明：文件名，或者「粘贴」。
+    public let source: String
+    public let intervalCount: Int
+    public let summary: String
+    public let highlights: [String]
+    public let rawJSON: String
+
+    public init(id: Int64, day: String, importedAt: Date, source: String, intervalCount: Int,
+                summary: String, highlights: [String], rawJSON: String) {
+        self.id = id
+        self.day = day
+        self.importedAt = importedAt
+        self.source = source
+        self.intervalCount = intervalCount
+        self.summary = summary
+        self.highlights = highlights
+        self.rawJSON = rawJSON
+    }
+}
+
+/// 分析结果里的一段。存绝对时刻（UTC），展示时再转本地时区。
+public struct AnalysisIntervalRecord: Identifiable, Equatable, Sendable {
+    public let id: Int64
+    public let runID: Int64
+    public let startAt: Date
+    public let endAt: Date
+    public let label: String
+    public let category: PageCategory
+    public let confidence: Double?
+    public let note: String?
+
+    public init(id: Int64, runID: Int64, startAt: Date, endAt: Date, label: String,
+                category: PageCategory, confidence: Double?, note: String?) {
+        self.id = id
+        self.runID = runID
+        self.startAt = startAt
+        self.endAt = endAt
+        self.label = label
+        self.category = category
+        self.confidence = confidence
+        self.note = note
+    }
+
+    public var durationSeconds: Int { max(0, Int(endAt.timeIntervalSince(startAt).rounded())) }
+}
+
 public enum DatabaseError: Error, CustomStringConvertible {
     case open(String)
     case prepare(String)
@@ -111,9 +163,10 @@ public final class TimeTraceDatabase {
 
     /// 当前 schema 版本。v1 = Phase 1（app_usage/monitor_session/meta），
     /// v2 = Phase 2（page_usage/page_gap），v3 = 页面分类（page_category + page_usage.url_key），
-    /// v4 = 应用分类（app_category），v5 = 自记（diary_entry）。
+    /// v4 = 应用分类（app_category），v5 = 自记（diary_entry），
+    /// v6 = 导入 AI 分析结果（analysis_run/analysis_interval）。
     /// 迁移只增不改，老用户数据不得丢失。
-    public static let schemaVersion = 5
+    public static let schemaVersion = 6
 
     private func migrate() throws {
         let version = try userVersion()
@@ -136,6 +189,10 @@ public final class TimeTraceDatabase {
         if version < 5 {
             try createSchemaV5()
             try setUserVersion(5)
+        }
+        if version < 6 {
+            try createSchemaV6()
+            try setUserVersion(6)
         }
         // 老库的页面记录没有 url_key, 每次启动补一遍（幂等, 只处理 NULL 行）。
         try backfillURLKeys()
@@ -240,6 +297,34 @@ public final class TimeTraceDatabase {
           created_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_diary_entry_start ON diary_entry(start_at);
+        """)
+    }
+
+    private func createSchemaV6() throws {
+        try exec("""
+        CREATE TABLE IF NOT EXISTS analysis_run (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          day TEXT NOT NULL,
+          imported_at TEXT NOT NULL,
+          source TEXT NOT NULL,
+          interval_count INTEGER NOT NULL,
+          summary TEXT NOT NULL DEFAULT '',
+          highlights TEXT,
+          raw_json TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_analysis_run_day ON analysis_run(day);
+
+        CREATE TABLE IF NOT EXISTS analysis_interval (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          run_id INTEGER NOT NULL,
+          start_at TEXT NOT NULL,
+          end_at TEXT NOT NULL,
+          label TEXT NOT NULL,
+          category TEXT NOT NULL,
+          confidence REAL,
+          note TEXT
+        );
+        CREATE INDEX IF NOT EXISTS idx_analysis_interval_run ON analysis_interval(run_id);
         """)
     }
 
@@ -936,6 +1021,167 @@ public final class TimeTraceDatabase {
             defer { sqlite3_finalize(stmt) }
             sqlite3_bind_int64(stmt, 1, id)
             try stepDone(stmt)
+        }
+    }
+
+    // MARK: 导入的 AI 分析结果
+
+    /// 写入一次导入：一个批次 + 它的全部时间段，同一个事务。
+    /// 同一天可以导入多次（重新分析、换个模型问），旧的批次不删——以后要对比改了什么还找得到。
+    @discardableResult
+    public func insertAnalysisRun(day: String,
+                                  importedAt: Date = Date(),
+                                  source: String,
+                                  summary: String,
+                                  highlights: [String],
+                                  rawJSON: String,
+                                  intervals: [ParsedAnalysisInterval]) throws -> Int64 {
+        try queue.sync {
+            let highlightsText: String?
+            if highlights.isEmpty {
+                highlightsText = nil
+            } else if let data = try? JSONEncoder().encode(highlights) {
+                highlightsText = String(data: data, encoding: .utf8)
+            } else {
+                highlightsText = nil
+            }
+
+            try exec("BEGIN IMMEDIATE;")
+            do {
+                let run = try prepare("""
+                INSERT INTO analysis_run (day, imported_at, source, interval_count, summary, highlights, raw_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?);
+                """)
+                defer { sqlite3_finalize(run) }
+                text(run, 1, day)
+                text(run, 2, Timestamp.string(from: importedAt))
+                text(run, 3, source)
+                sqlite3_bind_int(run, 4, Int32(intervals.count))
+                text(run, 5, summary)
+                if let highlightsText {
+                    text(run, 6, highlightsText)
+                } else {
+                    sqlite3_bind_null(run, 6)
+                }
+                text(run, 7, rawJSON)
+                try stepDone(run)
+
+                let runID = sqlite3_last_insert_rowid(db)
+
+                let item = try prepare("""
+                INSERT INTO analysis_interval (run_id, start_at, end_at, label, category, confidence, note)
+                VALUES (?, ?, ?, ?, ?, ?, ?);
+                """)
+                defer { sqlite3_finalize(item) }
+                for interval in intervals {
+                    sqlite3_reset(item)
+                    sqlite3_bind_int64(item, 1, runID)
+                    text(item, 2, Timestamp.string(from: interval.startAt))
+                    text(item, 3, Timestamp.string(from: interval.endAt))
+                    text(item, 4, interval.label)
+                    text(item, 5, interval.category.rawValue)
+                    if let confidence = interval.confidence {
+                        sqlite3_bind_double(item, 6, confidence)
+                    } else {
+                        sqlite3_bind_null(item, 6)
+                    }
+                    if let note = interval.note {
+                        text(item, 7, note)
+                    } else {
+                        sqlite3_bind_null(item, 7)
+                    }
+                    try stepDone(item)
+                }
+
+                try exec("COMMIT;")
+                return runID
+            } catch {
+                try? exec("ROLLBACK;")
+                throw error
+            }
+        }
+    }
+
+    /// 某一天的全部导入批次，按导入时间倒序（最新的在前）。
+    public func analysisRuns(day: String) throws -> [AnalysisRunRecord] {
+        try queue.sync {
+            let stmt = try prepare("""
+            SELECT id, day, imported_at, source, interval_count, summary, highlights, raw_json
+            FROM analysis_run WHERE day = ?
+            ORDER BY imported_at DESC, id DESC;
+            """)
+            defer { sqlite3_finalize(stmt) }
+            text(stmt, 1, day)
+
+            var rows: [AnalysisRunRecord] = []
+            while true {
+                let result = sqlite3_step(stmt)
+                if result == SQLITE_DONE { break }
+                guard result == SQLITE_ROW else {
+                    throw DatabaseError.step(String(cString: sqlite3_errmsg(db)))
+                }
+                guard let importedText = columnText(stmt, 2),
+                      let importedAt = Timestamp.date(from: importedText)
+                else { continue }
+                let highlights: [String]
+                if let text = columnText(stmt, 6), let data = text.data(using: .utf8),
+                   let decoded = try? JSONDecoder().decode([String].self, from: data) {
+                    highlights = decoded
+                } else {
+                    highlights = []
+                }
+                rows.append(AnalysisRunRecord(
+                    id: sqlite3_column_int64(stmt, 0),
+                    day: columnText(stmt, 1) ?? day,
+                    importedAt: importedAt,
+                    source: columnText(stmt, 3) ?? "",
+                    intervalCount: Int(sqlite3_column_int(stmt, 4)),
+                    summary: columnText(stmt, 5) ?? "",
+                    highlights: highlights,
+                    rawJSON: columnText(stmt, 7) ?? ""
+                ))
+            }
+            return rows
+        }
+    }
+
+    /// 某一批次的时间段，按开始时间升序。
+    public func analysisIntervals(runID: Int64) throws -> [AnalysisIntervalRecord] {
+        try queue.sync {
+            let stmt = try prepare("""
+            SELECT id, run_id, start_at, end_at, label, category, confidence, note
+            FROM analysis_interval WHERE run_id = ?
+            ORDER BY start_at ASC, id ASC;
+            """)
+            defer { sqlite3_finalize(stmt) }
+            sqlite3_bind_int64(stmt, 1, runID)
+
+            var rows: [AnalysisIntervalRecord] = []
+            while true {
+                let result = sqlite3_step(stmt)
+                if result == SQLITE_DONE { break }
+                guard result == SQLITE_ROW else {
+                    throw DatabaseError.step(String(cString: sqlite3_errmsg(db)))
+                }
+                guard let startText = columnText(stmt, 2),
+                      let startAt = Timestamp.date(from: startText),
+                      let endText = columnText(stmt, 3),
+                      let endAt = Timestamp.date(from: endText)
+                else { continue }
+                let confidence: Double? = sqlite3_column_type(stmt, 6) == SQLITE_NULL
+                    ? nil : sqlite3_column_double(stmt, 6)
+                rows.append(AnalysisIntervalRecord(
+                    id: sqlite3_column_int64(stmt, 0),
+                    runID: sqlite3_column_int64(stmt, 1),
+                    startAt: startAt,
+                    endAt: endAt,
+                    label: columnText(stmt, 4) ?? "",
+                    category: PageCategory(rawValue: columnText(stmt, 5) ?? "") ?? .unknown,
+                    confidence: confidence,
+                    note: columnText(stmt, 7)
+                ))
+            }
+            return rows
         }
     }
 

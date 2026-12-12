@@ -62,6 +62,12 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         let settingsItem = NSMenuItem(title: "设置…", action: #selector(openSettings), keyEquivalent: "")
         settingsItem.target = self
 
+        let exportItem = NSMenuItem(title: "导出某天数据…", action: #selector(exportDay), keyEquivalent: "")
+        exportItem.target = self
+
+        let importItem = NSMenuItem(title: "导入分析结果…", action: #selector(importAnalysis), keyEquivalent: "")
+        importItem.target = self
+
         let quitItem = NSMenuItem(title: "退出时迹", action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
 
@@ -71,6 +77,9 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         menu.addItem(toggleItem)
         menu.addItem(openItem)
         menu.addItem(settingsItem)
+        menu.addItem(.separator())
+        menu.addItem(exportItem)
+        menu.addItem(importItem)
         menu.addItem(.separator())
         menu.addItem(quitItem)
     }
@@ -97,6 +106,21 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     @objc private func openSettings() {
         // 菜单栏处于 accessory 时也能把设置窗口拉出来（showSettings 会把策略切回 regular）。
         showSettings()
+    }
+
+    @objc private func exportDay() {
+        showWindow()
+        // 等窗口成为 key window 再开 sheet，否则新窗口还没挂上时 sheet 会被吞掉。
+        DispatchQueue.main.async { [weak self] in
+            self?.model.requestDataSheet(.exportDay)
+        }
+    }
+
+    @objc private func importAnalysis() {
+        showWindow()
+        DispatchQueue.main.async { [weak self] in
+            self?.model.requestDataSheet(.importAnalysis)
+        }
     }
 
     @objc private func quitApp() {

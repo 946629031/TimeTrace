@@ -35,6 +35,17 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// 顶部「导出 / 导入」弹窗的路由。放在 model 里是为了让菜单栏也能打开它，
+    /// 不用把窗口控制器再往菜单栏传一层（ADR-032）。
+    @Published var dataSheet: DataSheet?
+
+    enum DataSheet: String, Identifiable {
+        case exportDay
+        case importAnalysis
+
+        var id: String { rawValue }
+    }
+
     let engine: MonitorEngine
     let database: TimeTraceDatabase
 
@@ -217,6 +228,53 @@ final class AppModel: ObservableObject {
         }
         guard now != entry.endAt else { return "结束时间已经是现在了" }
         return updateDiaryEntry(id: id, start: entry.startAt, end: now, label: entry.label)
+    }
+
+    // MARK: - 导出 / 导入（交给 AI 分析）
+
+    func requestDataSheet(_ sheet: DataSheet) {
+        dataSheet = sheet
+    }
+
+    /// 组装当前所选日期的导出包。
+    ///
+    /// 这里重新向数据库要一次间隙记录：`pageSummary.gaps` 已经按原因聚合成数字，
+    /// 导出要的是「几点到几点、什么原因」，只能拿原始行再裁到当天。
+    func makeExportPayload() throws -> AnalysisExportPayload {
+        let range = UsageStatistics.dayRange(containing: selectedDate)
+        let gaps = try database.gaps(overlapping: range)
+        return AnalysisExportBuilder.build(
+            day: selectedDate,
+            range: range,
+            segments: summary.segments,
+            pages: pageSummary.pages,
+            gaps: gaps,
+            diary: diaryEntries,
+            pageCategories: categories,
+            appCategories: appCategories,
+            now: Date()
+        )
+    }
+
+    /// 把解析好的分析结果写库。返回 nil 表示成功，否则是给用户看的中文错误。
+    @discardableResult
+    func importAnalysis(_ preview: AnalysisImportPreview, source: String, rawText: String) -> String? {
+        do {
+            try database.insertAnalysisRun(day: preview.day,
+                                           source: source,
+                                           summary: preview.summary,
+                                           highlights: preview.highlights,
+                                           rawJSON: rawText,
+                                           intervals: preview.intervals)
+            return nil
+        } catch {
+            return "写入数据库失败：\(error)"
+        }
+    }
+
+    /// 某一天已经导入过几次（用来在导入成功后说「第 N 次」）。
+    func analysisRunCount(day: String) -> Int {
+        (try? database.analysisRuns(day: day).count) ?? 0
     }
 
     // MARK: - 页面明细

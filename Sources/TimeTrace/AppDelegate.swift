@@ -96,6 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         monitor.start()
         scheduleTestHooks()
         scheduleSnapshotIfNeeded()
+        scheduleExportIfNeeded()
 
         if environment.testMode {
             NSApp.setActivationPolicy(.accessory)
@@ -148,8 +149,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     model.selectedDate = date
                 }
                 model.refresh()
+                // 截导出/导入弹窗：数据要先就位，再开 sheet，等它挂上窗口。
+                switch self.environment.snapshotWindow {
+                case "export": model.dataSheet = .exportDay
+                case "import": model.dataSheet = .importAnalysis
+                default: break
+                }
                 // 等 SwiftUI 把新日期/数据渲染进窗口后再截图。
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
                     MainActor.assumeIsolated {
                         self?.captureSnapshot(to: path)
                     }
@@ -158,8 +165,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// 验收辅助：不带界面把所选日期的导出包写到指定路径，然后退出。
+    /// 用来在没有「保存」对话框的自动化环境里验证真实数据能导出成什么样。
+    private func scheduleExportIfNeeded() {
+        guard let path = environment.exportPath else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, let model = self.model else { return }
+                do {
+                    let payload = try model.makeExportPayload()
+                    try payload.jsonData().write(to: URL(fileURLWithPath: path), options: .atomic)
+                    self.logger?.log("导出包已写入 \(path)（\(payload.totals.appSegments) 段应用 / \(payload.totals.pageSegments) 条页面）")
+                } catch {
+                    self.logger?.log("导出包写入失败：\(error)", tag: "ERROR")
+                }
+                exit(0)
+            }
+        }
+    }
+
     private func captureSnapshot(to path: String) {
-        let target = environment.snapshotWindow == "settings" ? settingsWindow?.window : windowController?.window
+        let target: NSWindow?
+        switch environment.snapshotWindow {
+        case "settings": target = settingsWindow?.window
+        case "export", "import": target = windowController?.window?.attachedSheet ?? windowController?.window
+        default: target = windowController?.window
+        }
         guard let window = target,
               let view = window.contentView,
               view.bounds.width > 0 else {
@@ -187,6 +218,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 测试实例（它连的是临时库、日期还锁在截图那天），看起来就像「真实数据都不见了」。
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             NSApp.terminate(nil)
+        }
+        // 兜底：弹窗是模态 sheet，terminate 有可能等 sheet 结束才生效；
+        // 一次性截图进程没必要等，直接退出（用的都是临时库）。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+            exit(0)
         }
     }
 

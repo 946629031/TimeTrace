@@ -15,8 +15,10 @@ struct AppEnvironment {
     let snapshotDayOffset: Int
     /// 快照时默认打开哪一页（board / detail / diary）。正常启动为 nil，走应用默认页。
     let snapshotTab: String?
-    /// 快照时截哪个窗口（main / settings）。正常启动为 nil，截主窗口。
+    /// 快照时截哪个窗口（main / settings / export / import）。正常启动为 nil，截主窗口。
     let snapshotWindow: String?
+    /// 无界面导出的落盘路径（验收用）：启动后直接把所选日期的数据包写到这个文件并退出。
+    let exportPath: String?
     /// 临时覆盖「明细左栏排行」形态（tabs / stacked），只作用于本次进程，不写偏好。
     let rankingLayoutOverride: DetailRankingLayout?
 
@@ -84,6 +86,7 @@ struct AppEnvironment {
             snapshotDayOffset: Int(env["TIMETRACE_SNAPSHOT_DAY_OFFSET"] ?? "") ?? 0,
             snapshotTab: env["TIMETRACE_SNAPSHOT_TAB"],
             snapshotWindow: env["TIMETRACE_SNAPSHOT_WINDOW"],
+            exportPath: env["TIMETRACE_EXPORT_PATH"],
             rankingLayoutOverride: env["TIMETRACE_RANKING_LAYOUT"].flatMap(DetailRankingLayout.init(rawValue:))
         )
     }
