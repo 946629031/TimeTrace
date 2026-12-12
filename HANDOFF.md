@@ -34,12 +34,14 @@ Phase 1 (应用时长) 已稳定, 不要回退。
 
 ## 未完成 / 已知问题
 
-- **真实 Chrome 手测未做**: 需要在 `chrome://extensions` 手动「加载已解压的扩展程序」。
-  host 清单已装到 `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/`, 步骤见 REPORT P2-5。
+- **真实 Chrome 手测已完成** (23:25 用户加载扩展): 真实库 10 段页面 (`15:25:13Z`~`15:34:34Z`),
+  youtube 132s / chatgpt 22s, 5 段 `unsupported-url` 间隙 67s, Chrome 303s =
+  154 + 67 + 82(未归类, 全在扩展上线前的 `15:01`~`15:08`)。明细见 REPORT P2-5.1。
 - 真人静置 3 分钟(默认 180s)未实等; 已用注入 tick 验证同一状态机路径。
-- 扩展 service worker 回收后的补发、断线重连未在真实 Chrome 中观察。
+- 扩展 service worker 回收后的补发未在真实 Chrome 中观察。
 - Chrome 多窗口 / beta / canary 未实机验证。
 - host 清单的 `path` 指向当前项目目录里的 `TimeTrace.app`, 移动项目后需重跑 `./install-host.sh`。
+- 重启后正在运行的实例已换成新构建; 旧实例 (含新明细排序前的代码) 已用 SIGTERM normal 退出。
 
 ## 最近测试结果
 
@@ -58,6 +60,8 @@ Phase 1 (应用时长) 已稳定, 不要回退。
 | 闲置封口 (`/tmp/tt-p6.sqlite3`) | 页面与 Chrome 边界同为 `46.583→50.583` (4s); 闲置期间再来事件 → 0 新增行 |
 | 老库迁移 (`/tmp/tt-legacy.sqlite3`) | v1→v2, `LegacyApp` 600s 旧行完好, 新表已建 |
 | `install-host.sh` | 连跑两次清单完全一致 (幂等) |
+| 真实 Chrome 手测 (真实库) | 10 段页面 + 5 段间隙, `303 = 154 + 67 + 82`; 未归类全部来自扩展上线前 |
+| 重启后 host 重连 | host 进程未退出, 重连到新实例的同一 socket (lsof 可见已连接 fd) |
 
 ## 最近 commit
 

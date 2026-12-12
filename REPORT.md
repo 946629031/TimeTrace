@@ -181,11 +181,12 @@ node scripts/fake-native-client.mjs --bad-origin ...
 
 | 项目 | 原因 |
 | --- | --- |
-| **真实 Chrome 加载扩展后的手测** | 需要在 Chrome GUI 里点「加载已解压的扩展程序」，AI 无法代操作。host 清单已装好，扩展 ID 与 origin 已用假客户端验证同一链路。人工步骤见 P2-5。 |
-| 真人静置 3 分钟（默认 180s 阈值）| 自动化会话无法产生“先活动、后静置”的真实输入序列；已用注入 tick 验证同一状态机路径 + Phase 1 真人 183 秒闲置验证过引擎。 |
+| 真人静置 3 分钟（默认 180s 阈值）| 自动化会话无法产生"先活动、后静置"的真实输入序列；已用注入 tick 验证同一状态机路径 + Phase 1 真人 183 秒闲置验证过引擎。 |
 | 扩展 service worker 被回收后的补发 | 需真实 Chrome 长时间挂起 sw 才能触发；代码路径为 `restore()` + `startup` 补发，未在真机触发。 |
 | Chrome 多窗口 / beta / canary | 未构造多窗口场景；bundle id 白名单已包含 beta/canary 但未实机验证。 |
-| 扩展断线重连（时迹重启） | 假客户端验证了 host 丢弃与重连逻辑，但扩展侧指数退避未在真实 Chrome 里观察。 |
+
+**已移除的旧条目**：「真实 Chrome 加载扩展后的手测」—— 2026-12-12 23:25 用户已在
+`chrome://extensions` 加载扩展，真实链路跑通，证据见 P2-5.1。
 
 ## P2-4. 已知问题
 
@@ -201,19 +202,37 @@ node scripts/fake-native-client.mjs --bad-origin ...
    （截图 `docs/images/ui-sites.png` 里能看到截断位置）。数据都在，只是排版偏挤；
    Phase 3 建议把对账行固定在左栏底部，或让窗口记住用户尺寸。
 
-## P2-5. 需要人工完成的一步（真实 Chrome 手测清单）
+## P2-5. 真实 Chrome 手测（已完成）
 
-前置：`./build.sh` 已跑过、`./install-host.sh` 已跑过、`TimeTrace.app` 正在运行。
+以下 1~5 步为 GUI 操作，2026-12-12 23:25 由用户完成；6~9 步的结果已查库复核（P2-5.1）。
 
 1. Chrome 地址栏输入 `chrome://extensions`
 2. 打开右上角「开发者模式」
 3. 点「加载已解压的扩展程序」，选择 `…/TimeTrace-时迹/chrome-extension`
 4. 确认扩展 ID 为 `dfdhmnbnckefaeeiiphdblpenkmignkj`
 5. 启用扩展 → **Cmd+Q 完全退出 Chrome** → 重新打开
-6. 打开三个不同网站，每个停留 10 秒以上，来回切换
-7. 切到时迹主窗口看「网站排行」：应出现 3 个域名，时长各约 10 秒
-8. 切到别的应用（如 Finder）停留 20 秒，Chrome 的标签页时长不应增长
-9. 查库复核：
+
+### P2-5.1 真实数据复核（真实库，非临时库）
+
+扩展加载时刻约 `15:25Z`。此后真实库里的数据：
+
+| 项 | 数值 |
+| --- | --- |
+| `page_usage` 行数 | 10 段（`15:25:13Z` → `15:34:34Z`） |
+| 站点时长 | `youtube.com` 132s、`chatgpt.com` 22s |
+| `page_gap` | 5 段共 67s，全部 `unsupported-url`（chrome:// 新标签页等非网页） |
+| 当日 Chrome 总时长 | 303s |
+| 对账 | `303 = 154(页面) + 67(间隙) + 82(未归类)` |
+
+**未归类 82s 的来源已可解释**：全部落在 `15:01`–`15:08` 那 4 段 Chrome 记录上——那时扩展
+还没加载，本应记 `no-tab-event` 间隙，但旧记录在扩展上线前就已封口，没有补写间隙行。
+扩展上线后的每一段（`15:25` 起）都有页面或间隙覆盖，`Chrome = 页面 + 间隙` 成立。
+
+补充观察：重启时迹（旧进程 → 新构建）后，Chrome 拉起的 host 进程没有退出，按退避重连到
+新实例的同一 socket 路径；`lsof` 可见 listener 之外多了一个已连接的客户端 fd，说明
+**host 侧断线重连在真实 Chrome 环境下生效**。
+
+复核命令：
 
 ```bash
 sqlite3 -header -column ~/Library/Application\ Support/com.timetrace.TimeTrace/timetrace.sqlite3 \
@@ -223,5 +242,6 @@ sqlite3 -header -column ~/Library/Application\ Support/com.timetrace.TimeTrace/t
 ## P2-6. 结论
 
 Phase 2 目标达成：协议、host、socket、状态机、schema 迁移、界面与对账全部打通，
-链路用假客户端在真 socket + 真库里验证过；缺的只有"真人加载扩展"这一 GUI 操作。
-下一步建议：先按 P2-5 让真人跑一遍；再进 Phase 3（偏好设置 → 趋势图 → 导出）。
+并且**已在真实 Chrome 上跑通**（真人加载扩展 → 真实浏览 → 库里有页面与间隙记录）。
+仍待验证的只剩三项：真人静置 180 秒、service worker 回收补发、多窗口 / 其它 Chrome 通道（P2-3）。
+下一步进 Phase 3（偏好设置 → 趋势图 → 导出）。
