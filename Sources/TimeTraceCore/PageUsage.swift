@@ -13,6 +13,8 @@ public struct PageUsageRecord: Identifiable, Equatable, Sendable {
     public let endedAt: Date?
     public let durationSeconds: Int
     public let createdAt: Date
+    /// 归一后的页面 URL, 分类查表用的 key。老库迁移时补写。
+    public let urlKey: String
 
     public init(id: Int64,
                 appUsageID: Int64?,
@@ -23,7 +25,8 @@ public struct PageUsageRecord: Identifiable, Equatable, Sendable {
                 startedAt: Date,
                 endedAt: Date?,
                 durationSeconds: Int,
-                createdAt: Date) {
+                createdAt: Date,
+                urlKey: String? = nil) {
         self.id = id
         self.appUsageID = appUsageID
         self.url = url
@@ -34,6 +37,7 @@ public struct PageUsageRecord: Identifiable, Equatable, Sendable {
         self.endedAt = endedAt
         self.durationSeconds = durationSeconds
         self.createdAt = createdAt
+        self.urlKey = urlKey ?? PageURLKey.normalize(url)
     }
 
     public var isOpen: Bool { endedAt == nil }
@@ -74,14 +78,21 @@ public struct SiteUsageSummary: Identifiable, Equatable, Sendable {
     public let seconds: Int
     public let fraction: Double
     public let topTitle: String?
+    /// 该域名下占用最久的那一类的分类 (页面级分类的聚合结果), 只用于展示。
+    public let category: PageCategory
 
     public var id: String { domain }
 
-    public init(domain: String, seconds: Int, fraction: Double, topTitle: String?) {
+    public init(domain: String,
+                seconds: Int,
+                fraction: Double,
+                topTitle: String?,
+                category: PageCategory = .unknown) {
         self.domain = domain
         self.seconds = seconds
         self.fraction = fraction
         self.topTitle = topTitle
+        self.category = category
     }
 }
 
@@ -89,31 +100,37 @@ public struct PageUsageRow: Identifiable, Equatable, Sendable {
     public let id: Int64
     public let appUsageID: Int64?
     public let url: String
+    public let urlKey: String
     public let title: String?
     public let domain: String
     public let startedAt: Date
     public let endedAt: Date?
     public let durationSeconds: Int
     public let isOpen: Bool
+    public let category: PageCategory
 
     public init(id: Int64,
                 appUsageID: Int64?,
                 url: String,
+                urlKey: String? = nil,
                 title: String?,
                 domain: String,
                 startedAt: Date,
                 endedAt: Date?,
                 durationSeconds: Int,
-                isOpen: Bool) {
+                isOpen: Bool,
+                category: PageCategory = .unknown) {
         self.id = id
         self.appUsageID = appUsageID
         self.url = url
+        self.urlKey = urlKey ?? PageURLKey.normalize(url)
         self.title = title
         self.domain = domain
         self.startedAt = startedAt
         self.endedAt = endedAt
         self.durationSeconds = durationSeconds
         self.isOpen = isOpen
+        self.category = category
     }
 }
 
@@ -140,6 +157,8 @@ public struct PageUsageSummary: Equatable, Sendable {
     public let pageSeconds: Int
     public let gapSeconds: Int
     public let unclassifiedSeconds: Int
+    /// 页面时长按分类拆开, 四个值之和 == `pageSeconds`。
+    public let categorySeconds: [PageCategory: Int]
 
     public init(range: DateInterval,
                 domains: [SiteUsageSummary],
@@ -149,7 +168,8 @@ public struct PageUsageSummary: Equatable, Sendable {
                 chromeSeconds: Int,
                 pageSeconds: Int,
                 gapSeconds: Int,
-                unclassifiedSeconds: Int) {
+                unclassifiedSeconds: Int,
+                categorySeconds: [PageCategory: Int] = [:]) {
         self.range = range
         self.domains = domains
         self.pages = pages
@@ -159,6 +179,16 @@ public struct PageUsageSummary: Equatable, Sendable {
         self.pageSeconds = pageSeconds
         self.gapSeconds = gapSeconds
         self.unclassifiedSeconds = unclassifiedSeconds
+        self.categorySeconds = categorySeconds
+    }
+
+    public func seconds(in category: PageCategory) -> Int {
+        categorySeconds[category] ?? 0
+    }
+
+    /// 明确归类 (学习 + 工作 + 娱乐) 的时长。
+    public var classifiedSeconds: Int {
+        categorySeconds.reduce(0) { $0 + ($1.key.isClassified ? $1.value : 0) }
     }
 
     public static let empty = PageUsageSummary(
@@ -174,15 +204,19 @@ public enum PageStatistics {
     /// 把与区间有交集的页面/间隙裁剪到区间内，聚合域名排行，并与 Chrome 的 app_usage 对账。
     ///
     /// - `chromeRecords` 只传 Chrome 的 app_usage 记录（调用方按 bundle id 过滤）。
+    /// - `categories` 是 `url_key → 分类` 的字典；没命中的页面按 `.unknown` 计，
+    ///   只有拿到分类才能算出「学习/工作/娱乐」的时长。
     /// - 占比分母是 Chrome 总时长（含未归类），因此“网站占比 + 未归类占比 = 100%”。
     public static func summary(pages: [PageUsageRecord],
                                gaps: [PageGapRecord],
                                chromeRecords: [AppUsageRecord],
+                               categories: [String: PageCategoryEntry] = [:],
                                range: DateInterval,
                                now: Date) -> PageUsageSummary {
-        var buckets: [String: (seconds: Int, topTitle: String?, topSeconds: Int)] = [:]
+        var buckets: [String: (seconds: Int, topTitle: String?, topSeconds: Int, categorySeconds: [PageCategory: Int])] = [:]
         var rows: [PageUsageRow] = []
         var pageSeconds = 0
+        var categorySeconds: [PageCategory: Int] = [:]
 
         for record in pages {
             let rawEnd = record.endedAt ?? now
@@ -193,27 +227,33 @@ public enum PageStatistics {
             guard seconds > 0 else { continue }
             pageSeconds += seconds
 
+            let category = categories[record.urlKey]?.category ?? .unknown
+            categorySeconds[category, default: 0] += seconds
+
             if var bucket = buckets[record.domain] {
                 bucket.seconds += seconds
+                bucket.categorySeconds[category, default: 0] += seconds
                 if seconds > bucket.topSeconds {
                     bucket.topTitle = record.title
                     bucket.topSeconds = seconds
                 }
                 buckets[record.domain] = bucket
             } else {
-                buckets[record.domain] = (seconds, record.title, seconds)
+                buckets[record.domain] = (seconds, record.title, seconds, [category: seconds])
             }
 
             rows.append(PageUsageRow(
                 id: record.id,
                 appUsageID: record.appUsageID,
                 url: record.url,
+                urlKey: record.urlKey,
                 title: record.title,
                 domain: record.domain,
                 startedAt: start,
                 endedAt: record.endedAt == nil ? nil : end,
                 durationSeconds: seconds,
-                isOpen: record.endedAt == nil
+                isOpen: record.endedAt == nil,
+                category: category
             ))
         }
 
@@ -246,7 +286,8 @@ public enum PageStatistics {
                 domain: domain,
                 seconds: bucket.seconds,
                 fraction: denominator > 0 ? Double(bucket.seconds) / Double(denominator) : 0,
-                topTitle: bucket.topTitle
+                topTitle: bucket.topTitle,
+                category: dominantCategory(bucket.categorySeconds)
             )
         }
         .sorted { lhs, rhs in
@@ -273,7 +314,19 @@ public enum PageStatistics {
             chromeSeconds: chromeSeconds,
             pageSeconds: pageSeconds,
             gapSeconds: gapSeconds,
-            unclassifiedSeconds: unclassified
+            unclassifiedSeconds: unclassified,
+            categorySeconds: categorySeconds
         )
+    }
+
+    /// 域名下「占时最久」的分类。平手时优先已归类的、再按枚举顺序, 保证同一份数据结果稳定。
+    private static func dominantCategory(_ seconds: [PageCategory: Int]) -> PageCategory {
+        seconds.max { lhs, rhs in
+            if lhs.value == rhs.value {
+                if lhs.key.isClassified != rhs.key.isClassified { return !lhs.key.isClassified }
+                return lhs.key.rawValue > rhs.key.rawValue
+            }
+            return lhs.value < rhs.value
+        }?.key ?? .unknown
     }
 }

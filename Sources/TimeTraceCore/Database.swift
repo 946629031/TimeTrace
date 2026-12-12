@@ -90,8 +90,9 @@ public final class TimeTraceDatabase {
     // MARK: Schema
 
     /// 当前 schema 版本。v1 = Phase 1（app_usage/monitor_session/meta），
-    /// v2 = Phase 2（page_usage/page_gap）。迁移只增不改，老用户数据不得丢失。
-    public static let schemaVersion = 2
+    /// v2 = Phase 2（page_usage/page_gap），v3 = 页面分类（page_category + page_usage.url_key）。
+    /// 迁移只增不改，老用户数据不得丢失。
+    public static let schemaVersion = 3
 
     private func migrate() throws {
         let version = try userVersion()
@@ -103,6 +104,12 @@ public final class TimeTraceDatabase {
             try createSchemaV2()
             try setUserVersion(2)
         }
+        if version < 3 {
+            try createSchemaV3()
+            try setUserVersion(3)
+        }
+        // 老库的页面记录没有 url_key, 每次启动补一遍（幂等, 只处理 NULL 行）。
+        try backfillURLKeys()
     }
 
     private func createSchemaV1() throws {
@@ -161,8 +168,58 @@ public final class TimeTraceDatabase {
         """)
     }
 
-    public func userVersion() throws -> Int {
-        try queue.sync {
+    /// v3: 页面分类。分类挂在「归一后的页面 URL」上, 一页一行;
+    /// `page_usage` 只多一列 `url_key`（归一后的 URL），旧列不动。
+    private func createSchemaV3() throws {
+        if try !columnExists(table: "page_usage", column: "url_key") {
+            try exec("ALTER TABLE page_usage ADD COLUMN url_key TEXT;")
+        }
+        try exec("""
+        CREATE INDEX IF NOT EXISTS idx_page_usage_url_key ON page_usage(url_key);
+
+        CREATE TABLE IF NOT EXISTS page_category (
+          url TEXT PRIMARY KEY,
+          category TEXT NOT NULL,
+          source TEXT NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        """)
+    }
+
+    private func columnExists(table: String, column: String) throws -> Bool {
+        let stmt = try prepare("PRAGMA table_info(\(table));")
+        defer { sqlite3_finalize(stmt) }
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            if columnText(stmt, 1) == column { return true }
+        }
+        return false
+    }
+
+    /// 给老页面记录补 `url_key`。幂等: 只处理 `url_key IS NULL` 的行。
+    private func backfillURLKeys() throws {
+        let select = try prepare("SELECT id, url FROM page_usage WHERE url_key IS NULL;")
+        var pending: [(Int64, String)] = []
+        while sqlite3_step(select) == SQLITE_ROW {
+            pending.append((sqlite3_column_int64(select, 0), columnText(select, 1) ?? ""))
+        }
+        sqlite3_finalize(select)
+        guard !pending.isEmpty else { return }
+
+        let update = try prepare("UPDATE page_usage SET url_key = ? WHERE id = ?;")
+        defer { sqlite3_finalize(update) }
+        try exec("BEGIN IMMEDIATE;")
+        for (id, url) in pending {
+            sqlite3_reset(update)
+            text(update, 1, PageURLKey.normalize(url))
+            sqlite3_bind_int64(update, 2, id)
+            guard sqlite3_step(update) == SQLITE_DONE else {
+                throw DatabaseError.step(String(cString: sqlite3_errmsg(db)))
+            }
+        }
+        try exec("COMMIT;")
+    }
+
+    public func userVersion() throws -> Int {        try queue.sync {
             let stmt = try prepare("PRAGMA user_version;")
             defer { sqlite3_finalize(stmt) }
             guard sqlite3_step(stmt) == SQLITE_ROW else { return 0 }
@@ -344,8 +401,8 @@ public final class TimeTraceDatabase {
                                createdAt: Date = Date()) throws -> Int64 {
         try queue.sync {
             let sql = """
-            INSERT INTO page_usage (app_usage_id, url, title, domain, host, started_at, ended_at, duration_seconds, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, NULL, 0, ?);
+            INSERT INTO page_usage (app_usage_id, url, title, domain, host, started_at, ended_at, duration_seconds, created_at, url_key)
+            VALUES (?, ?, ?, ?, ?, ?, NULL, 0, ?, ?);
             """
             let stmt = try prepare(sql)
             defer { sqlite3_finalize(stmt) }
@@ -356,6 +413,7 @@ public final class TimeTraceDatabase {
             text(stmt, 5, host)
             text(stmt, 6, Timestamp.string(from: startedAt))
             text(stmt, 7, Timestamp.string(from: createdAt))
+            text(stmt, 8, PageURLKey.normalize(url))
             try stepDone(stmt)
             return sqlite3_last_insert_rowid(db)
         }
@@ -426,7 +484,7 @@ public final class TimeTraceDatabase {
     private func queryPages(whereClause: String,
                             bind: (OpaquePointer?) -> Void) throws -> [PageUsageRecord] {
         let sql = """
-        SELECT id, app_usage_id, url, title, domain, host, started_at, ended_at, duration_seconds, created_at
+        SELECT id, app_usage_id, url, title, domain, host, started_at, ended_at, duration_seconds, created_at, url_key
         FROM page_usage
         WHERE \(whereClause)
         ORDER BY started_at ASC, id ASC;
@@ -459,7 +517,8 @@ public final class TimeTraceDatabase {
                 startedAt: startedAt,
                 endedAt: columnText(stmt, 7).flatMap(Timestamp.date(from:)),
                 durationSeconds: Int(sqlite3_column_int64(stmt, 8)),
-                createdAt: createdAt
+                createdAt: createdAt,
+                urlKey: columnText(stmt, 10)
             ))
         }
         return records
@@ -566,6 +625,87 @@ public final class TimeTraceDatabase {
             ))
         }
         return records
+    }
+
+    // MARK: 页面分类（v3）
+
+    /// 读出全部页面分类：`归一后的 URL → 分类`。表很小（几百行），每次刷新全量读即可。
+    public func pageCategories() throws -> [String: PageCategoryEntry] {
+        try queue.sync {
+            let stmt = try prepare("SELECT url, category, source, updated_at FROM page_category;")
+            defer { sqlite3_finalize(stmt) }
+            var result: [String: PageCategoryEntry] = [:]
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                guard let key = columnText(stmt, 0),
+                      let raw = columnText(stmt, 1),
+                      let source = columnText(stmt, 2),
+                      let updatedText = columnText(stmt, 3),
+                      let updatedAt = Timestamp.date(from: updatedText)
+                else { continue }
+                result[key] = PageCategoryEntry(
+                    category: PageCategory(rawValue: raw) ?? .unknown,
+                    source: source,
+                    updatedAt: updatedAt
+                )
+            }
+            return result
+        }
+    }
+
+    /// 写入（或覆盖）一条页面分类。
+    ///
+    /// `source = user` 表示用户在界面里手改的结论，打标的 agent 不得覆盖这类行
+    /// （约束写在 `docs/classify.md`，SQL 侧不做强制）。
+    /// 设成 `.unknown` 等价于「没结论」，直接删行，方便以后重新打标。
+    public func setPageCategory(urlKey: String,
+                                category: PageCategory,
+                                source: String = CategorySource.user,
+                                at date: Date = Date()) throws {
+        try queue.sync {
+            if category == .unknown {
+                let delete = try prepare("DELETE FROM page_category WHERE url = ?;")
+                defer { sqlite3_finalize(delete) }
+                text(delete, 1, urlKey)
+                try stepDone(delete)
+                return
+            }
+            let stmt = try prepare("""
+            INSERT INTO page_category (url, category, source, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(url) DO UPDATE SET
+              category = excluded.category,
+              source = excluded.source,
+              updated_at = excluded.updated_at;
+            """)
+            defer { sqlite3_finalize(stmt) }
+            text(stmt, 1, urlKey)
+            text(stmt, 2, category.rawValue)
+            text(stmt, 3, source)
+            text(stmt, 4, Timestamp.string(from: date))
+            try stepDone(stmt)
+        }
+    }
+
+    /// 尚未打标的页面（按累计时长降序），给离线打标用。排除用户在界面里改过的 URL。
+    public func unclassifiedURLs() throws -> [(urlKey: String, title: String?, domain: String, seconds: Int)] {
+        try queue.sync {
+            let sql = """
+            SELECT p.url_key, MAX(p.title), p.domain, CAST(SUM(p.duration_seconds) AS INTEGER)
+            FROM page_usage p
+            LEFT JOIN page_category c ON c.url = p.url_key
+            WHERE p.url_key IS NOT NULL AND c.url IS NULL
+            GROUP BY p.url_key
+            ORDER BY SUM(p.duration_seconds) DESC;
+            """
+            let stmt = try prepare(sql)
+            defer { sqlite3_finalize(stmt) }
+            var rows: [(String, String?, String, Int)] = []
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                guard let key = columnText(stmt, 0) else { continue }
+                rows.append((key, columnText(stmt, 1), columnText(stmt, 2) ?? "", Int(sqlite3_column_int64(stmt, 3))))
+            }
+            return rows.map { (urlKey: $0.0, title: $0.1, domain: $0.2, seconds: $0.3) }
+        }
     }
 
     // MARK: meta（心跳/游标）

@@ -436,7 +436,7 @@ func runPageDatabaseTests(_ t: TestHarness) {
         t.equal(try db.insertOpenGap(appUsageID: nil, startedAt: Date(), reason: PageGapReason.noTabEvent.rawValue) > 0, true)
     }
 
-    t.test("全新库直接到 v2，且重复打开不重复迁移") {
+    t.test("全新库直接到最新 schema 版本，且重复打开不重复迁移") {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("timetrace-fresh-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -445,10 +445,10 @@ func runPageDatabaseTests(_ t: TestHarness) {
 
         do {
             let db = try TimeTraceDatabase(path: path)
-            t.equal(try db.userVersion(), 2)
+            t.equal(try db.userVersion(), TimeTraceDatabase.schemaVersion)
         }
         let reopened = try TimeTraceDatabase(path: path)
-        t.equal(try reopened.userVersion(), 2)
+        t.equal(try reopened.userVersion(), TimeTraceDatabase.schemaVersion)
         t.equal(try reopened.pageCount(), 0)
     }
 }
@@ -536,5 +536,159 @@ func runPageStatisticsTests(_ t: TestHarness) {
         t.equal(summary2.pageSeconds, 60)
         t.equal(summary1.pageSeconds + summary2.pageSeconds, 120)
         t.equal(summary1.pages.first?.startedAt, range1.end.addingTimeInterval(-60))
+    }
+
+    t.test("分类按 URL 聚合: 四个分类之和 == 页面时长, 域名取占时最久那类") {
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        let pages = [
+            page(id: 1, domain: "youtube.com", url: "https://youtube.com/watch?v=study", title: "课程",
+                 start: base, end: base.addingTimeInterval(60)),
+            page(id: 2, domain: "youtube.com", url: "https://youtube.com/watch?v=fun", title: "综艺",
+                 start: base.addingTimeInterval(60), end: base.addingTimeInterval(80)),
+            page(id: 3, domain: "github.com", url: "https://github.com/a/b", title: "PR",
+                 start: base.addingTimeInterval(80), end: base.addingTimeInterval(130))
+        ]
+        let categories: [String: PageCategoryEntry] = [
+            PageURLKey.normalize("https://youtube.com/watch?v=study"):
+                PageCategoryEntry(category: .study, source: CategorySource.agent, updatedAt: base),
+            PageURLKey.normalize("https://youtube.com/watch?v=fun"):
+                PageCategoryEntry(category: .entertainment, source: CategorySource.user, updatedAt: base),
+            PageURLKey.normalize("https://github.com/a/b"):
+                PageCategoryEntry(category: .work, source: CategorySource.agent, updatedAt: base)
+        ]
+        let range = DateInterval(start: base, duration: 1000)
+        let summary = PageStatistics.summary(pages: pages, gaps: [], chromeRecords: [],
+                                             categories: categories, range: range,
+                                             now: base.addingTimeInterval(130))
+
+        t.equal(summary.pageSeconds, 130)
+        t.equal(summary.seconds(in: .study), 60)
+        t.equal(summary.seconds(in: .work), 50)
+        t.equal(summary.seconds(in: .entertainment), 20)
+        t.equal(summary.seconds(in: .unknown), 0)
+        t.equal(summary.classifiedSeconds, 130)
+        // 同一域名下学习 60s > 娱乐 20s, 域名标签取学习。
+        t.equal(summary.domains.first { $0.domain == "youtube.com" }?.category, .study)
+        t.equal(summary.pages.first { $0.id == 3 }?.category, .work)
+    }
+
+    t.test("没打标的页面算未分类, 分类之和仍等于页面时长") {
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        let pages = [page(id: 1, domain: "example.com", url: "https://example.com/a", title: "A",
+                          start: base, end: base.addingTimeInterval(40))]
+        let range = DateInterval(start: base, duration: 1000)
+        let summary = PageStatistics.summary(pages: pages, gaps: [], chromeRecords: [],
+                                             range: range, now: base.addingTimeInterval(40))
+
+        t.equal(summary.seconds(in: .unknown), 40)
+        t.equal(summary.classifiedSeconds, 0)
+        t.equal(PageCategory.allCases.reduce(0) { $0 + summary.seconds(in: $1) }, summary.pageSeconds)
+        t.equal(summary.domains.first?.category, .unknown)
+    }
+}
+
+// MARK: - 页面分类（URL 归一 / 存取 / v3 迁移）
+
+func runPageCategoryTests(_ t: TestHarness) {
+    t.test("URL 归一: 去 fragment、去 www、抹跟踪参数、保留页面身份参数") {
+        t.equal(PageURLKey.normalize("https://WWW.Example.com/A?utm_source=x&id=7#frag"),
+                "https://example.com/A?id=7")
+        t.equal(PageURLKey.normalize("https://youtube.com/watch?v=abc&t=120"),
+                "https://youtube.com/watch?v=abc&t=120")
+        t.equal(PageURLKey.normalize("https://www.bilibili.com/video/BV1?spm_id_from=333.999&vd_source=abc"),
+                "https://bilibili.com/video/BV1")
+        // 只有跟踪参数时, 问号一起被抹掉。
+        t.equal(PageURLKey.normalize("https://example.com/p?utm_medium=share"), "https://example.com/p")
+        // 域名末尾点。
+        t.equal(PageURLKey.normalize("https://example.com./p"), "https://example.com/p")
+        // 解析不了的原样返回, 不制造空 key。
+        t.equal(PageURLKey.normalize("  not a url  "), "not a url")
+        t.equal(PageURLKey.normalize(""), "")
+    }
+
+    t.test("分类写库: 用户覆盖 agent, 设未分类等于删行") {
+        let db = try TimeTraceDatabase(path: ":memory:")
+        let key = PageURLKey.normalize("https://example.com/a")
+        try db.setPageCategory(urlKey: key, category: .study, source: CategorySource.agent)
+        var all = try db.pageCategories()
+        t.equal(all[key]?.category, .study)
+        t.equal(all[key]?.isUserOverride, false)
+
+        try db.setPageCategory(urlKey: key, category: .work, source: CategorySource.user)
+        all = try db.pageCategories()
+        t.equal(all[key]?.category, .work)
+        t.equal(all[key]?.isUserOverride, true)
+
+        try db.setPageCategory(urlKey: key, category: .unknown)
+        t.equal(try db.pageCategories().isEmpty, true)
+    }
+
+    t.test("待打标清单: 排除已分类与用户改过的 URL") {
+        let db = try TimeTraceDatabase(path: ":memory:")
+        let start = Date(timeIntervalSince1970: 1_700_000_000)
+        let study = "https://example.com/study"
+        let fun = "https://example.com/fun"
+        try db.insertOpenPage(appUsageID: nil, url: study, title: "S", domain: "example.com",
+                              host: "example.com", startedAt: start)
+        try db.insertOpenPage(appUsageID: nil, url: fun, title: "F", domain: "example.com",
+                              host: "example.com", startedAt: start)
+        _ = try db.insertOpenPage(appUsageID: nil, url: "https://unlabeled.org/x", title: "U",
+                                  domain: "unlabeled.org", host: "unlabeled.org", startedAt: start)
+
+        try db.setPageCategory(urlKey: study, category: .study, source: CategorySource.agent)
+        try db.setPageCategory(urlKey: fun, category: .entertainment, source: CategorySource.user)
+
+        let pending = try db.unclassifiedURLs()
+        t.equal(pending.count, 1)
+        t.equal(pending.first?.domain, "unlabeled.org")
+    }
+
+    t.test("v2 老库升到 v3: 页面记录保留, url_key 自动回填") {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("timetrace-v2-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let path = directory.appendingPathComponent("timetrace.sqlite3").path
+
+        var raw: OpaquePointer?
+        t.equal(sqlite3_open(path, &raw), SQLITE_OK)
+        let legacySQL = """
+        CREATE TABLE app_usage (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          app_name TEXT NOT NULL,
+          bundle_id TEXT,
+          started_at TEXT NOT NULL,
+          ended_at TEXT,
+          duration_seconds INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL
+        );
+        CREATE TABLE page_usage (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          app_usage_id INTEGER,
+          url TEXT NOT NULL,
+          title TEXT,
+          domain TEXT NOT NULL,
+          host TEXT,
+          started_at TEXT NOT NULL,
+          ended_at TEXT,
+          duration_seconds INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL
+        );
+        INSERT INTO page_usage (app_usage_id, url, title, domain, host, started_at, ended_at, duration_seconds, created_at)
+        VALUES (NULL, 'https://WWW.Example.com/a?utm_source=x', 'A', 'example.com', 'www.example.com',
+                '2026-12-12T01:00:00.000Z', '2026-12-12T01:01:00.000Z', 60, '2026-12-12T01:01:00.000Z');
+        PRAGMA user_version = 2;
+        """
+        t.equal(sqlite3_exec(raw, legacySQL, nil, nil, nil), SQLITE_OK)
+        sqlite3_close(raw)
+
+        let db = try TimeTraceDatabase(path: path)
+        t.equal(try db.userVersion(), TimeTraceDatabase.schemaVersion)
+        t.equal(try db.pageCount(), 1, "老页面记录不得丢失")
+        let lowerBound = try t.unwrap(Timestamp.date(from: "2026-12-12T00:00:00.000Z"))
+        let pages = try db.pages(overlapping: DateInterval(start: lowerBound, duration: 24 * 3600))
+        t.equal(pages.count, 1)
+        t.equal(pages.first?.urlKey, "https://example.com/a", "老行的 url_key 应被回填")
+        t.equal(pages.first?.title, "A")
     }
 }
