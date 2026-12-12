@@ -7,7 +7,7 @@ CONFIG="${CONFIG:-release}"
 APP_NAME="TimeTrace"
 BUNDLE_ID="com.timetrace.TimeTrace"
 APP_DIR="$PWD/$APP_NAME.app"
-VERSION="0.3.0"
+VERSION="0.3.1"
 
 export MACOSX_DEPLOYMENT_TARGET=14.0
 
@@ -84,6 +84,14 @@ if command -v codesign >/dev/null 2>&1; then
     || echo "warning: ad-hoc codesign 失败（不影响本机运行）" >&2
 fi
 
-echo "==> 完成：$APP_DIR"
-echo "    启动：open \"$APP_DIR\""
+echo "==> 构建产物：$APP_DIR"
+
+# 默认同步一份到 /Applications，这样启动台/聚焦能直接找到「时迹」。
+# 只想要构建产物（例如打 CI、跑自测）时用 INSTALL_APP=0 ./build.sh。
+if [ "${INSTALL_APP:-1}" != "0" ]; then
+  ./install-app.sh
+else
+  echo "==> 跳过安装（INSTALL_APP=0）"
+fi
+
 echo "    无签名/下载来源被 Gatekeeper 拦时：xattr -dr com.apple.quarantine \"$APP_DIR\""

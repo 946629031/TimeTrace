@@ -9,7 +9,12 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 HOST_NAME="com.timetrace.timetrace"
-APP_DIR="$PWD/TimeTrace.app"
+# 优先用 /Applications 里的安装副本：它不会在重建时被删掉，Chrome 拉 host 不会撞上空档。
+if [ -x "/Applications/TimeTrace.app/Contents/MacOS/TimeTraceNativeHost" ]; then
+  APP_DIR="/Applications/TimeTrace.app"
+else
+  APP_DIR="$PWD/TimeTrace.app"
+fi
 HOST_PATH="$APP_DIR/Contents/MacOS/TimeTraceNativeHost"
 MANIFEST_DIR="$HOME/Library/Application Support/Google/Chrome/NativeMessagingHosts"
 MANIFEST_PATH="$MANIFEST_DIR/$HOST_NAME.json"
