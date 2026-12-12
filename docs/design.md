@@ -334,8 +334,39 @@ Chrome 总时长(app_usage) = 页面时长(page_usage) + 间隙时长(page_gap) 
 未归类的来源: 标签页切换瞬间、<1s 噪声过滤、窗口失焦后事件停止。占比分母用 Chrome 总时长,
 因此"网站占比 + 未归类占比 = 100%"。
 
+### 5.2 schema v3（Phase 3：页面分类）
 
-不提前建 Phase 2 的表；分类、目标、导出等需求出现时再迁移（`PRAGMA user_version` 已预留）。
+```
+PRAGMA user_version = 3
+```
+
+```sql
+ALTER TABLE page_usage ADD COLUMN url_key TEXT;   -- 归一后的 URL, 分类查表的 key
+CREATE INDEX idx_page_usage_url_key ON page_usage(url_key);
+
+CREATE TABLE page_category (
+  url TEXT PRIMARY KEY,        -- 就是 page_usage.url_key
+  category TEXT NOT NULL,      -- study | work | entertainment | unknown
+  source TEXT NOT NULL,        -- agent(离线打标) | user(界面手改, 优先)
+  updated_at TEXT NOT NULL
+);
+```
+
+迁移: 加列 + 建表, 启动时把 `url_key IS NULL` 的行按 `PageURLKey.normalize` 回填(幂等)。
+原始 `url` / `title` / 时长一字不改。
+
+```mermaid
+flowchart LR
+    A["扩展上报 url + title"] --> B["page_usage 写入<br/>url_key = normalize(url)"]
+    C["人 / coding agent<br/>离线打标"] -->|写 page_category| D[(page_category)]
+    B --> E["PageStatistics<br/>按 url_key 查分类"]
+    D --> E
+    E --> F["网站排行: 域名标签(占时最久)<br/>四类时长: 学习/工作/娱乐/未分类"]
+    G["界面右键改分类<br/>source=user"] -->|写 page_category| D
+```
+
+分类是**视图层标签**: `page_category` 改了, 历史数据立刻跟着变, 不需要重写 `page_usage`。
+运行时**不联网**, 打标契约见 `docs/classify.md`。
 
 ## 6. 时长与时钟
 

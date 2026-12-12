@@ -1,11 +1,11 @@
 # HANDOFF — 收工记录
 
-更新时间: 2026-12-12 23:40 (明细表调整)
+更新时间: 2026-12-13 00:30 (页面分类 v0.3.0)
 
 ## 当前阶段
 
-**Phase 2 (Chrome 标签页记录) 代码与验收完成**, 只剩「真人加载 Chrome 扩展」这一步 GUI 操作。
-Phase 1 (应用时长) 已稳定, 不要回退。
+**Phase 2 (Chrome 标签页记录) 已真实跑通**; **Phase 3 第一项「页面分类」已实现并验收 (v0.3.0)**。
+下一个建议: 偏好设置窗口 → 左栏排版修复 → 7/30 天趋势图。
 
 ## 本次完成
 
@@ -19,10 +19,15 @@ Phase 1 (应用时长) 已稳定, 不要回退。
   (`AppModel.displayName(for:)`, 优先按 `app_usage_id` 精确关联, 缺失时退回时间重叠; 无标题退域名,
   无页面退 `Google Chrome`)。
 - 脚本: `install-host.sh` (幂等, 从 `manifest.key` 反推扩展 ID 做一致性校验)、`scripts/fake-native-client.mjs`。
-- 自测: 24 → **47** 全绿 (新增「明细行按开始时间倒序」)。
+- 自测: 24 → **53** 全绿 (新增明细倒序 1 项, 页面分类 6 项)。
 - 文档: README / AGENTS / TASKS / ROADMAP / DECISIONS (ADR-012~017) / CHANGELOG (0.2.0) /
   docs/design.md (Phase 2 架构与时序) / REPORT (Phase 2 章节) / chrome-extension/README.md。
 - 截图: `ui-today.png` / `ui-sites.png` 均已按新顺序与「Chrome — 标题」重拍。
+- 页面分类 (v0.3.0, ADR-018): 分类挂**归一后的 URL**; schema v3 (`page_category` +
+  `page_usage.url_key`, 启动幂等回填); 四类 study/work/entertainment/unknown;
+  网站排行域名标签 + 四类时长一行 + 页面 Top/Chrome 明细右键手改 (`source=user` 优先);
+  打标契约 `docs/classify.md`; **App 不联网、不做自动分类**.
+- 真实库迁移已验证: v2 → v3, 18 条页面记录 `url_key` 全回填, 5 条被归一.
 
 ## 本轮修掉的问题
 
@@ -46,7 +51,7 @@ Phase 1 (应用时长) 已稳定, 不要回退。
 ## 最近测试结果
 
 ```
-./test.sh   → 总计：47 个用例，通过 47，失败 0
+./test.sh   → 总计：53 个用例，通过 53，失败 0
 ./build.sh  → ==> 完成：.../TimeTrace.app（ad-hoc codesign 完成）
               Contents/MacOS/ 下 TimeTrace + TimeTraceNativeHost
 ```

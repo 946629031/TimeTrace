@@ -15,7 +15,7 @@
 ```bash
 ./build.sh                 # 产出 TimeTrace.app（release，含 TimeTraceNativeHost）
 CONFIG=debug ./build.sh    # debug 构建
-./test.sh                  # 47 个自测用例（必须全绿）
+./test.sh                  # 53 个自测用例（必须全绿）
 ./install-host.sh          # 装 Chrome Native Messaging host 清单（幂等）
 open TimeTrace.app         # 运行
 ```
@@ -46,6 +46,14 @@ open TimeTrace.app         # 运行
     两者必须首尾相接，不允许重叠或留缝。
   - 非 http/https 页面、扩展未上报 → 写 `page_gap` 而不是 `page_usage`，否则域名排行会脏。
   - host 与 App 只走本机 Unix domain socket，禁止监听端口、禁止联网。
+- 页面分类侧（Phase 3）：
+  - 分类挂在**归一后的 URL** 上，不挂域名；归一规则只有 `PageURLKey.normalize` 一处实现，
+    写入时物化进 `page_usage.url_key`，别在别处再造一套。
+  - 分类只写 `page_category`（`study`/`work`/`entertainment`/`unknown` 四值），
+    **App 不改 `page_usage` 的原始记录**；分类是视图层标签。
+  - **禁止在 App 内调大模型/联网分类**。打标是离线人工动作，契约在 `docs/classify.md`；
+    写库时 SQL 必须带 `WHERE page_category.source = 'agent'`，不得覆盖用户手改的行。
+  - 归一规则一改，历史 `url_key` 会与新写入的不一致：改规则就要同时做一次全量回填（见 ADR-018）。
 
 ## 4. 红线（不可协商）
 
@@ -53,6 +61,7 @@ open TimeTrace.app         # 运行
 - 不联网上传任何数据；无网络代码，不监听端口。
 - 数据库只存 APP 名称、BundleID、时间、时长，以及心跳/会话元信息；
   Phase 2 额外存 Chrome 活动标签页的 URL、标题、域名、时间 —— **仅此三项，多一个字段都要先讨论**。
+  Phase 3 只加分类标签（`page_category`），不含任何页面内容。
 - 不申请辅助功能/输入监控/录屏权限。
 - Chrome 扩展权限只有 `tabs`/`nativeMessaging`/`storage`；不要加 `history`/`cookies`/`webRequest`。
 

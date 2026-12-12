@@ -113,8 +113,10 @@
 - [ ] 开机自启（SMAppService，默认关闭）
 - [ ] 心跳间隔自适应，降低崩溃丢失上限
 - [ ] 标签页：支持 Safari / Edge（需要各自的扩展与 host）
-- [ ] 页面分类（**已定方案，未实现**）：按 **URL** 打标，不按域名（youtube/b站 同域混合）；
-      枚举只做 `study` / `work` / `unknown` 三类；不写自动分类代码，由用户手动让 coding agent
+- [x] **页面分类（Phase 3 第一项，已完成）**：按 **URL** 打标，不按域名（youtube/b站 同域混合）；
+      枚举 `study` / `work` / `entertainment` / `unknown`；不写自动分类代码，由用户手动让 coding agent
       离线打标写库；App 只负责存、展示、右键手改（`source='user'` 优先，agent 不得覆盖）。
-      表 `page_category(url PRIMARY KEY, category, source, updated_at)`，schema v3 迁移；
-      打标契约写 `docs/classify.md`（表结构、可选值、待分类清单的 SQL）。
+      表 `page_category` + `page_usage.url_key`，schema v3 迁移与幂等回填；
+      打标契约 `docs/classify.md`（表结构、可选值、待分类清单 SQL、写回 SQL）。
+- [x] 分类展示：网站排行域名标签（占时最久）、四类时长一行、页面 Top 与 Chrome 明细右键改
+- [x] 自测 6 项：URL 归一、分类聚合与域名主分类、无标记录入未分类、分类存取与撤回、待打标清单、v2→v3 回填

@@ -36,6 +36,14 @@ Phase 2 的网站排行（真实窗口渲染）：
 - 间隙带原因：扩展未上报 / 非网页页面(chrome://、扩展页、file:) / 页面信息缺失。
 - 隐私不变：只存 URL/标题/域名/时间，不读页面正文、不截图、不联网。
 
+### 页面分类（Phase 3）
+
+- 分类挂在**页面 URL** 上（同一域名下可既有学习也有娱乐），四个值：学习 / 工作 / 娱乐 / 未分类。
+- **不做自动分类、不在运行时联网**：由人（或人指挥的 coding agent）离线读库打标，契约见
+  `docs/classify.md`；App 只负责存、展示、以及右键手改（手改优先，打标不会覆盖）。
+- 「网站排行」每行显示该域名下占时最久的那一类，标题下方给出四类时长；
+  「页面 Top」与 Chrome 明细里的每条标签页都能右键改分类。
+
 ## 环境要求
 
 - macOS **14.0+**（开发与验收机：macOS 14.4.1 arm64）。
@@ -94,7 +102,7 @@ open TimeTrace.app    # 时迹要在运行
 ## 测试
 
 ```bash
-./test.sh           # 47 个自测用例（24 项 Phase 1 + 23 项 Phase 2）
+./test.sh           # 53 个自测用例（24 项 Phase 1 + 23 项 Phase 2 + 6 项分类）
 ```
 
 > 本机只有 Command Line Tools，**没有 XCTest.framework**，`swift test` 会报 `XCTest not available`。
@@ -148,8 +156,10 @@ node scripts/fake-native-client.mjs \
 - 数据库：`~/Library/Application Support/com.timetrace.TimeTrace/timetrace.sqlite3`
 - 日志：同目录 `timetrace.log`（只含应用切换/状态/错误，不含输入内容）
 - 标签页 socket：同目录 `timetrace-tabs.sock`（权限 0600，只在本机文件系统，不监听端口）
-- 表：`app_usage`、`monitor_session`、`meta`（Phase 1）；`page_usage`、`page_gap`（Phase 2）
-- schema 版本：`PRAGMA user_version = 2`，1→2 只新增表，老数据原样保留
+- 表：`app_usage`、`monitor_session`、`meta`（Phase 1）；`page_usage`、`page_gap`（Phase 2）；
+  `page_category`（Phase 3，页面分类）
+- schema 版本：`PRAGMA user_version = 3`，每次升级只新增表/列，老数据原样保留，
+  `page_usage.url_key` 在启动时幂等回填
 - 时间统一 ISO8601 UTC 存储，展示时转本地时区；跨日查询用本地日界换算，不做字符串截断。
 - 隐私红线：不采集键鼠内容、不截图、不读页面正文、不联网上传。
 - Chrome 扩展权限只有 `tabs` / `nativeMessaging` / `storage`，没有 `history` / `cookies` / `webRequest`。
