@@ -101,7 +101,7 @@ Phase 1 目标达成：可日常运行的本地前台应用计时器，数据可
 | 项目 | 状态 |
 | --- | --- |
 | `./build.sh` 产出 `TimeTrace.app`（内含 `TimeTraceNativeHost`） | ✅ 两个可执行都在 `Contents/MacOS/`，ad-hoc 签名 |
-| `./test.sh` | ✅ **46 / 46**（Phase 1 的 24 + 新增 22） |
+| `./test.sh` | ✅ **47 / 47**（Phase 1 的 24 + 新增 23） |
 | Chrome 扩展（`chrome-extension/`，src + dist + README） | ✅ `tsc` 编译无错，`dist` 与 `src` 同步 |
 | `install-host.sh` | ✅ 幂等（连跑两次清单完全一致） |
 | 假 Native Messaging 客户端 | ✅ `scripts/fake-native-client.mjs`（含 `--bad-origin` / `--fast` / `--single`） |
@@ -113,7 +113,7 @@ Phase 1 目标达成：可日常运行的本地前台应用计时器，数据可
 ### ① `./test.sh` 全绿
 
 ```
-总计：46 个用例，通过 46，失败 0
+总计：47 个用例，通过 47，失败 0
 ```
 
 新增 22 项覆盖：固定扩展 ID 与 origin 校验、长度头为 4 字节 LE、编解码往返与边界、

@@ -19,6 +19,10 @@
 - 数据库 schema 升级到 v2：新增 `page_usage`、`page_gap` 两张表。
   **老库自动迁移，Phase 1 的历史数据原样保留**（用 `PRAGMA user_version`，只增不改）。
 - 应用版本号 0.1.0 → 0.2.0；`TimeTrace.app` 内新增 `TimeTraceNativeHost` 可执行文件。
+- 明细记录改为**最新的在最上面**（按开始时间倒序，同一时刻按 id 倒序保证顺序稳定）；
+  之前是从早到晚。
+- 明细里 Chrome 行的应用列显示为 `Google Chrome — 该时段占用最久的标签页标题`
+  （标题缺失时退化为域名，没有页面数据时仍是 `Google Chrome`）。
 
 ### 说明
 

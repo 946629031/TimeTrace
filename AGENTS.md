@@ -15,7 +15,7 @@
 ```bash
 ./build.sh                 # 产出 TimeTrace.app（release，含 TimeTraceNativeHost）
 CONFIG=debug ./build.sh    # debug 构建
-./test.sh                  # 46 个自测用例（必须全绿）
+./test.sh                  # 47 个自测用例（必须全绿）
 ./install-host.sh          # 装 Chrome Native Messaging host 清单（幂等）
 open TimeTrace.app         # 运行
 ```

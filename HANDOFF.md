@@ -1,6 +1,6 @@
 # HANDOFF — 收工记录
 
-更新时间: 2026-12-12 23:15 (Phase 2 收尾)
+更新时间: 2026-12-12 23:40 (明细表调整)
 
 ## 当前阶段
 
@@ -14,10 +14,15 @@ Phase 1 (应用时长) 已稳定, 不要回退。
 - 主 App: `TabEventServer` + `TabMonitor` 状态机, 累加条件复用 `MonitorEngine.isRecordingChrome`。
 - 数据库: schema v2 (`page_usage` + `page_gap` + 索引), `PRAGMA user_version` 1→2 迁移, 老数据保留。
 - 界面: 今日「网站排行」(域名/时长/占比 + 标题 Top 5)、Chrome 行展开看标签页、对账行。
+- 界面 (本轮追加): 明细记录改为**最新在最上面** (`UsageStatistics.summary` 按 startedAt 倒序,
+  id 倒序兜底); 明细里 Chrome 行应用列显示 `Google Chrome — 该时段占用最久的标签页标题`
+  (`AppModel.displayName(for:)`, 优先按 `app_usage_id` 精确关联, 缺失时退回时间重叠; 无标题退域名,
+  无页面退 `Google Chrome`)。
 - 脚本: `install-host.sh` (幂等, 从 `manifest.key` 反推扩展 ID 做一致性校验)、`scripts/fake-native-client.mjs`。
-- 自测: 24 → **46** 全绿。
+- 自测: 24 → **47** 全绿 (新增「明细行按开始时间倒序」)。
 - 文档: README / AGENTS / TASKS / ROADMAP / DECISIONS (ADR-012~017) / CHANGELOG (0.2.0) /
   docs/design.md (Phase 2 架构与时序) / REPORT (Phase 2 章节) / chrome-extension/README.md。
+- 截图: `ui-today.png` / `ui-sites.png` 均已按新顺序与「Chrome — 标题」重拍。
 
 ## 本轮修掉的问题
 
@@ -39,7 +44,7 @@ Phase 1 (应用时长) 已稳定, 不要回退。
 ## 最近测试结果
 
 ```
-./test.sh   → 总计：46 个用例，通过 46，失败 0
+./test.sh   → 总计：47 个用例，通过 47，失败 0
 ./build.sh  → ==> 完成：.../TimeTrace.app（ad-hoc codesign 完成）
               Contents/MacOS/ 下 TimeTrace + TimeTraceNativeHost
 ```
