@@ -198,7 +198,7 @@ open -a "时迹"   # 时迹要在运行
 | `TIMETRACE_TEST_FREEZE_IDLE=1` | 不启动真实的 5 秒闲置 Timer，闲置状态只由上面两个钩子驱动 |
 | `TIMETRACE_SOCKET_PATH` | 覆盖标签页 socket 路径（host 与 App 必须一致） |
 | `TIMETRACE_LOG_DISABLED=1` | 不写日志文件 |
-| `TIMETRACE_SNAPSHOT_PATH` | 启动 2 秒后把真实主窗口渲染成 PNG（验收截图） |
+| `TIMETRACE_SNAPSHOT_PATH` | 启动 2 秒后把真实主窗口渲染成 PNG（验收截图）；**写盘后自动退出** |
 | `TIMETRACE_SNAPSHOT_DAY_OFFSET` | 截图前把界面切到 N 天前（验收历史页） |
 | `TIMETRACE_SNAPSHOT_TAB` | 截图时打开哪一页：`board` / `detail` / `diary` |
 | `TIMETRACE_SNAPSHOT_WINDOW` | 截哪个窗口：缺省主窗口，`settings` 截设置面板 |

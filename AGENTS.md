@@ -38,6 +38,9 @@ open -a "时迹"    # 运行安装副本；open TimeTrace.app 跑项目内副本
   **不要把偏好塞进数据库或 `AppModel`**：偏好丢了不损失记录，不值得开 schema 迁移。
 - app 图标是脚本画的（`scripts/make-app-icon.swift`），`Resources/AppIcon.icns` 已提交；
   构建缺它时会自动重画。图标靠 `CFBundleIconFile` 生效，别改成 `CFBundleIconName`（见 ADR-021）。
+- 截图用 `TIMETRACE_SNAPSHOT_PATH` 的进程**写盘后自动退出**（ADR-031）：它连的是临时库、日期还锁在
+  截图那天，长期驻留会被 `open -a 时迹` 接到，看起来就像正式数据丢了。别把自动退出改回去；
+  要连着做手工检查就单独起 `TIMETRACE_TEST_MODE=1` 的实例。
 - 探针脚本（自测、截图）用项目内 `./TimeTrace.app/Contents/MacOS/TimeTrace` 按路径直跑，
   不经过 LaunchServices，不受安装副本影响。
 
