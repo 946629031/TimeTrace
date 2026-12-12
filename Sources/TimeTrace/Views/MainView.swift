@@ -4,19 +4,27 @@ import TimeTraceCore
 struct MainView: View {
     @ObservedObject var model: AppModel
     @State private var selectedSegmentID: Int64?
-    @State private var tab: MainTab = .board
+    @State private var tab: MainTab
 
-    /// 顶部左上角的两页：看板先看整体, 明细再逐条对账。
-    /// 左栏只在明细页出现, 看板页用它自己的卡片铺满整窗。
+    /// `initialTab` 只给验收快照用（TIMETRACE_SNAPSHOT_TAB），正常启动传 nil 走看板。
+    init(model: AppModel, initialTab: String? = nil) {
+        self.model = model
+        _tab = State(initialValue: MainTab(rawValue: initialTab ?? "") ?? .board)
+    }
+
+    /// 顶部的三页：看板看整体，明细逐条对账，自记记自己说的时间。
+    /// 左栏只在明细页出现，看板与自记各自铺满整窗。
     enum MainTab: String, CaseIterable, Identifiable {
         case board
         case detail
+        case diary
 
         var id: String { rawValue }
         var title: String {
             switch self {
             case .board: return "看板"
             case .detail: return "明细"
+            case .diary: return "自记"
             }
         }
     }
@@ -37,6 +45,8 @@ struct MainView: View {
                     Divider()
                     detailColumn
                 }
+            case .diary:
+                DiaryView(model: model)
             }
         }
         .frame(minWidth: 860, minHeight: 580)
@@ -60,8 +70,8 @@ struct MainView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(width: 128)
-            .help("看板看整体, 明细逐条对账（包含左栏排行）")
+            .frame(width: 186)
+            .help("看板看整体, 明细逐条对账, 自记记自己说的这段时间在做什么")
 
             statusBadge
 

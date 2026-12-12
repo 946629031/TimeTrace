@@ -26,6 +26,26 @@ public struct AppUsageRecord: Identifiable, Equatable, Sendable {
     public var isOpen: Bool { endedAt == nil }
 }
 
+/// 用户自己记的一段时间：`13:00-15:18 学习`。与自动采集的 app_usage 完全独立，
+/// 只用来对照"我以为自己在干什么"和"实际在干什么"。
+public struct DiaryEntryRecord: Identifiable, Equatable, Sendable {
+    public let id: Int64
+    public let startAt: Date
+    public let endAt: Date
+    public let label: String
+    public let createdAt: Date
+
+    public init(id: Int64, startAt: Date, endAt: Date, label: String, createdAt: Date) {
+        self.id = id
+        self.startAt = startAt
+        self.endAt = endAt
+        self.label = label
+        self.createdAt = createdAt
+    }
+
+    public var durationSeconds: Int { max(0, Int(endAt.timeIntervalSince(startAt))) }
+}
+
 public struct MonitorSessionRecord: Identifiable, Equatable, Sendable {
     public let id: Int64
     public let startedAt: Date
@@ -91,9 +111,9 @@ public final class TimeTraceDatabase {
 
     /// 当前 schema 版本。v1 = Phase 1（app_usage/monitor_session/meta），
     /// v2 = Phase 2（page_usage/page_gap），v3 = 页面分类（page_category + page_usage.url_key），
-    /// v4 = 应用分类（app_category）。
+    /// v4 = 应用分类（app_category），v5 = 自记（diary_entry）。
     /// 迁移只增不改，老用户数据不得丢失。
-    public static let schemaVersion = 4
+    public static let schemaVersion = 5
 
     private func migrate() throws {
         let version = try userVersion()
@@ -112,6 +132,10 @@ public final class TimeTraceDatabase {
         if version < 4 {
             try createSchemaV4()
             try setUserVersion(4)
+        }
+        if version < 5 {
+            try createSchemaV5()
+            try setUserVersion(5)
         }
         // 老库的页面记录没有 url_key, 每次启动补一遍（幂等, 只处理 NULL 行）。
         try backfillURLKeys()
@@ -201,6 +225,21 @@ public final class TimeTraceDatabase {
           source TEXT NOT NULL,
           updated_at TEXT NOT NULL
         );
+        """)
+    }
+
+    /// v5: 自记。用户手动敲进去的时间段，纯文本标签，不参与分类统计。
+    /// 时间存绝对时刻（UTC 字符串），跨零点的事件也能正确表达。
+    private func createSchemaV5() throws {
+        try exec("""
+        CREATE TABLE IF NOT EXISTS diary_entry (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          start_at TEXT NOT NULL,
+          end_at TEXT NOT NULL,
+          label TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_diary_entry_start ON diary_entry(start_at);
         """)
     }
 
@@ -815,6 +854,74 @@ public final class TimeTraceDatabase {
             if let key = columnText(stmt, 0) { keys.insert(key) }
         }
         return keys
+    }
+
+    // MARK: 自记（v5）
+
+    /// 与 [range) 有交集的自记，按开始时间升序。
+    public func diaryEntries(overlapping range: DateInterval) throws -> [DiaryEntryRecord] {
+        try queue.sync {
+            let stmt = try prepare("""
+            SELECT id, start_at, end_at, label, created_at
+            FROM diary_entry
+            WHERE start_at < ? AND end_at > ?
+            ORDER BY start_at ASC, id ASC;
+            """)
+            defer { sqlite3_finalize(stmt) }
+            text(stmt, 1, Timestamp.string(from: range.end))
+            text(stmt, 2, Timestamp.string(from: range.start))
+
+            var rows: [DiaryEntryRecord] = []
+            while true {
+                let result = sqlite3_step(stmt)
+                if result == SQLITE_DONE { break }
+                guard result == SQLITE_ROW else {
+                    throw DatabaseError.step(String(cString: sqlite3_errmsg(db)))
+                }
+                guard let startText = columnText(stmt, 1),
+                      let startAt = Timestamp.date(from: startText),
+                      let endText = columnText(stmt, 2),
+                      let endAt = Timestamp.date(from: endText),
+                      let createdText = columnText(stmt, 4),
+                      let createdAt = Timestamp.date(from: createdText)
+                else { continue }
+                rows.append(DiaryEntryRecord(
+                    id: sqlite3_column_int64(stmt, 0),
+                    startAt: startAt,
+                    endAt: endAt,
+                    label: columnText(stmt, 3) ?? "",
+                    createdAt: createdAt
+                ))
+            }
+            return rows
+        }
+    }
+
+    @discardableResult
+    public func insertDiaryEntry(startAt: Date, endAt: Date, label: String,
+                                 createdAt: Date = Date()) throws -> Int64 {
+        try queue.sync {
+            let stmt = try prepare("""
+            INSERT INTO diary_entry (start_at, end_at, label, created_at)
+            VALUES (?, ?, ?, ?);
+            """)
+            defer { sqlite3_finalize(stmt) }
+            text(stmt, 1, Timestamp.string(from: startAt))
+            text(stmt, 2, Timestamp.string(from: endAt))
+            text(stmt, 3, label)
+            text(stmt, 4, Timestamp.string(from: createdAt))
+            try stepDone(stmt)
+            return sqlite3_last_insert_rowid(db)
+        }
+    }
+
+    public func deleteDiaryEntry(id: Int64) throws {
+        try queue.sync {
+            let stmt = try prepare("DELETE FROM diary_entry WHERE id = ?;")
+            defer { sqlite3_finalize(stmt) }
+            sqlite3_bind_int64(stmt, 1, id)
+            try stepDone(stmt)
+        }
     }
 
     // MARK: meta（心跳/游标）

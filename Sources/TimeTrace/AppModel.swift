@@ -13,6 +13,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var categorySummary: CategorySummary = .empty
     @Published private(set) var boardHourly: [BoardHourBucket] = []
     @Published private(set) var boardWeek: [BoardDayBucket] = []
+    @Published private(set) var diaryEntries: [DiaryEntryRecord] = []
+    @Published private(set) var diaryBlocks: [DiaryBlock] = []
     @Published private(set) var todaySeconds: Int = 0
     @Published private(set) var status: MonitorStatus = .running
     @Published private(set) var currentAppName: String?
@@ -133,6 +135,9 @@ final class AppModel: ObservableObject {
                                                      now: now,
                                                      calendar: calendar)
 
+            diaryEntries = try database.diaryEntries(overlapping: range)
+            diaryBlocks = DiaryStatistics.layout(entries: diaryEntries)
+
             let todayRange = UsageStatistics.dayRange(containing: now)
             let todayRecords = try database.records(overlapping: todayRange)
             todaySeconds = UsageStatistics.summary(records: todayRecords, range: todayRange, now: now).totalSeconds
@@ -145,6 +150,37 @@ final class AppModel: ObservableObject {
         isPaused = engine.isPaused
         liveSeconds = engine.liveSeconds
         currentAppName = engine.currentApp?.name
+    }
+
+    // MARK: - 自记
+
+    /// 当天自记合计时长。
+    var diaryTotalSeconds: Int {
+        diaryEntries.reduce(0) { $0 + $1.durationSeconds }
+    }
+
+    /// 添加一条自记。返回 nil 表示成功，否则是给用户看的中文错误。
+    @discardableResult
+    func addDiaryEntry(start: Date, end: Date, label: String) -> String? {
+        let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "写点内容再添加" }
+        guard end > start else { return "结束时间要晚于开始时间" }
+        do {
+            try database.insertDiaryEntry(startAt: start, endAt: end, label: trimmed)
+            refresh()
+            return nil
+        } catch {
+            return "保存失败：\(error)"
+        }
+    }
+
+    func deleteDiaryEntry(id: Int64) {
+        do {
+            try database.deleteDiaryEntry(id: id)
+            refresh()
+        } catch {
+            loadError = "删除自记失败：\(error)"
+        }
     }
 
     // MARK: - 页面明细

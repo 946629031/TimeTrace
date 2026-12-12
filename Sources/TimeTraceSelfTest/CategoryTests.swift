@@ -126,7 +126,7 @@ func runCategoryTests(_ t: TestHarness) {
         t.equal(summary.totalSeconds, 300)
     }
 
-    t.test("v3 老库升到 v4: 页面分类保留, app_category 为空") {
+    t.test("v3 老库升到最新: 页面分类保留, 新表按需建出") {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("timetrace-v3-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -162,8 +162,12 @@ func runCategoryTests(_ t: TestHarness) {
         sqlite3_close(raw)
 
         let db = try TimeTraceDatabase(path: path)
-        t.equal(try db.userVersion(), 4)
+        t.equal(try db.userVersion(), TimeTraceDatabase.schemaVersion, "一路升到最新版本")
         t.equal(try db.pageCategories()["https://example.com/a"]?.category, .study, "页面分类不得丢失")
         t.equal(try db.appCategories().isEmpty, true, "新表为空")
+        // v5 的自记表也要在老库上建出来
+        try db.insertDiaryEntry(startAt: Date(), endAt: Date().addingTimeInterval(1800), label: "冒烟")
+        t.equal(try db.diaryEntries(overlapping: DateInterval(start: Date().addingTimeInterval(-86400),
+                                                             duration: 86400 * 3)).count, 1)
     }
 }

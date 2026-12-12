@@ -67,7 +67,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             logger?.log("标签页 socket 启动失败（不影响应用计时）：\(error)", tag: "ERROR")
         }
 
-        let windowController = MainWindowController(model: model, logger: logger)
+        let windowController = MainWindowController(model: model, logger: logger,
+                                                    initialTab: environment.snapshotTab)
         self.windowController = windowController
 
         let menuBar = MenuBarController(

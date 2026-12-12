@@ -7,7 +7,7 @@ import SwiftUI
 final class MainWindowController: NSWindowController, NSWindowDelegate {
     private let logger: FileLogger?
 
-    init(model: AppModel, logger: FileLogger?) {
+    init(model: AppModel, logger: FileLogger?, initialTab: String? = nil) {
         self.logger = logger
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 980, height: 640),
@@ -20,7 +20,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.minSize = NSSize(width: 800, height: 580)
         window.center()
-        window.contentView = NSHostingView(rootView: MainView(model: model))
+        window.contentView = NSHostingView(rootView: MainView(model: model, initialTab: initialTab))
         super.init(window: window)
         window.delegate = self
     }
