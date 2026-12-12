@@ -60,6 +60,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let last = engine?.lastClosedSegment, ChromeIntegration.isChrome(last.app) else { return nil }
             return last.endedAt
         }
+        // 写入时接续：引擎要判断 Chrome 是不是"还是同一个页面"，URL 由标签页监控提供。
+        // 顺序无环：这里只读取属性，不回调状态机。
+        engine.currentPageURLKey = { [weak tabMonitor] in
+            guard let tabMonitor else { return nil }
+            return tabMonitor.currentPageURLKey
+        }
         engine.onContextChange = { [weak tabMonitor] in tabMonitor?.contextDidChange() }
         self.tabMonitor = tabMonitor
 

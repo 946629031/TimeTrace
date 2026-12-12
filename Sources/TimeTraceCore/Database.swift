@@ -501,25 +501,78 @@ public final class TimeTraceDatabase {
             guard result == SQLITE_ROW else {
                 throw DatabaseError.step(String(cString: sqlite3_errmsg(db)))
             }
-            guard
-                let startedText = columnText(stmt, 3),
-                let startedAt = Timestamp.date(from: startedText),
-                let createdText = columnText(stmt, 6),
-                let createdAt = Timestamp.date(from: createdText)
-            else { continue }
-
-            let endedText = columnText(stmt, 4)
-            records.append(AppUsageRecord(
-                id: sqlite3_column_int64(stmt, 0),
-                appName: columnText(stmt, 1) ?? "未知应用",
-                bundleID: columnText(stmt, 2),
-                startedAt: startedAt,
-                endedAt: endedText.flatMap(Timestamp.date(from:)),
-                durationSeconds: Int(sqlite3_column_int64(stmt, 5)),
-                createdAt: createdAt
-            ))
+            if let record = decodeSegment(stmt) { records.append(record) }
         }
         return records
+    }
+
+    /// 解析 app_usage 一行。列序与 `querySegments` / `lastClosedSegment` 的 SELECT 一致：
+    /// 0 id, 1 app_name, 2 bundle_id, 3 started_at, 4 ended_at, 5 duration_seconds, 6 created_at。
+    private func decodeSegment(_ stmt: OpaquePointer?) -> AppUsageRecord? {
+        guard
+            let startedText = columnText(stmt, 3),
+            let startedAt = Timestamp.date(from: startedText),
+            let createdText = columnText(stmt, 6),
+            let createdAt = Timestamp.date(from: createdText)
+        else { return nil }
+
+        return AppUsageRecord(
+            id: sqlite3_column_int64(stmt, 0),
+            appName: columnText(stmt, 1) ?? "未知应用",
+            bundleID: columnText(stmt, 2),
+            startedAt: startedAt,
+            endedAt: columnText(stmt, 4).flatMap(Timestamp.date(from:)),
+            durationSeconds: Int(sqlite3_column_int64(stmt, 5)),
+            createdAt: createdAt
+        )
+    }
+
+    /// 最近一条**已闭合**的 app 段。
+    ///
+    /// 写入新段前用它判断能否「接续」上一条：同应用（Chrome 还要求同 URL）且空隙
+    /// 不超过 `RecordContinuity.maxReuseGap`。历史行本身不参与改写，只有紧邻的
+    /// 那一条会被重新打开继续累积。见 docs/design.md「段接续」。
+    public func lastClosedSegment() throws -> AppUsageRecord? {
+        try queue.sync {
+            let stmt = try prepare("""
+            SELECT id, app_name, bundle_id, started_at, ended_at, duration_seconds, created_at
+            FROM app_usage
+            WHERE ended_at IS NOT NULL
+            ORDER BY started_at DESC, id DESC
+            LIMIT 1;
+            """)
+            defer { sqlite3_finalize(stmt) }
+            guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+            return decodeSegment(stmt)
+        }
+    }
+
+    /// 某条 app 段下最后一个页面的 `url_key`。Chrome 判「同一个 URL」用。
+    /// 扩展没上报页面时返回 nil（此时不接续，宁可不合并也不错合并）。
+    public func lastPageURLKey(appUsageID: Int64) throws -> String? {
+        try queue.sync {
+            let stmt = try prepare("""
+            SELECT url_key FROM page_usage
+            WHERE app_usage_id = ? AND url_key IS NOT NULL
+            ORDER BY started_at DESC, id DESC
+            LIMIT 1;
+            """)
+            defer { sqlite3_finalize(stmt) }
+            sqlite3_bind_int64(stmt, 1, appUsageID)
+            guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+            return columnText(stmt, 0)
+        }
+    }
+
+    /// 把一条已闭合的段重新打开：清掉结束时间与时长，交回状态机继续累积。
+    /// 只由「写入时接续」调用，且仅限紧邻的同应用段。
+    public func reopenSegment(id: Int64) throws {
+        try queue.sync {
+            let stmt = try prepare("UPDATE app_usage SET ended_at = NULL, duration_seconds = 0 WHERE id = ?;")
+            defer { sqlite3_finalize(stmt) }
+            sqlite3_bind_int64(stmt, 1, id)
+            try stepDone(stmt)
+        }
     }
 
     public func segmentCount() throws -> Int {
@@ -575,6 +628,16 @@ public final class TimeTraceDatabase {
     public func deletePage(id: Int64) throws {
         try queue.sync {
             let stmt = try prepare("DELETE FROM page_usage WHERE id = ?;")
+            defer { sqlite3_finalize(stmt) }
+            sqlite3_bind_int64(stmt, 1, id)
+            try stepDone(stmt)
+        }
+    }
+
+    /// 把一条已闭合的页面段重新打开。与 `reopenSegment` 同理，只由「写入时接续」调用。
+    public func reopenPage(id: Int64) throws {
+        try queue.sync {
+            let stmt = try prepare("UPDATE page_usage SET ended_at = NULL, duration_seconds = 0 WHERE id = ?;")
             defer { sqlite3_finalize(stmt) }
             sqlite3_bind_int64(stmt, 1, id)
             try stepDone(stmt)

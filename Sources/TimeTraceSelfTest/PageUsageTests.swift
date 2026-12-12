@@ -239,7 +239,7 @@ func runTabMonitorTests(_ t: TestHarness) {
         monitor.shutdown()
     }
 
-    t.test("Chrome 窗口失焦封口，重新获得焦点后新开一段") {
+    t.test("Chrome 窗口失焦再聚焦：同 URL 接续成一段，空隙计入") {
         let (monitor, db, clock, _) = try makeTabMonitor(t)
         monitor.handle(tabEvent(.startup, tabId: 1, url: "https://www.example.com/a", at: clock.now))
         clock.advance(3)
@@ -252,8 +252,8 @@ func runTabMonitorTests(_ t: TestHarness) {
         clock.advance(2)
         monitor.shutdown()
         let pages = try db.pages(overlapping: recentRange(now: clock.now))
-        t.equal(pages.count, 2)
-        t.equal(pages.map(\.durationSeconds), [3, 2])
+        t.equal(pages.count, 1, "5 秒空隙 + 同 URL，应接续而不是新开一段")
+        t.equal(pages.map(\.durationSeconds), [10], "3 + 5 秒空隙 + 2")
     }
 
     t.test("非网页页面记为间隙，切回网页后间隙封口") {
@@ -343,6 +343,67 @@ func runTabMonitorTests(_ t: TestHarness) {
         t.equal(last.endedAt, clock.now.addingTimeInterval(-200))
         t.equal(last.durationSeconds, 30)
         engine.shutdown()
+    }
+
+    // MARK: 写入时接续（相邻同 URL 标签页段合并）
+
+    t.test("接续：同 URL 标签页短暂中断后只留一行，空隙计入") {
+        let (monitor, db, clock, gate) = try makeTabMonitor(t)
+        let url = "https://example.com/a"
+        monitor.handle(tabEvent(.tabActivated, tabId: 1, url: url, at: clock.now))
+        let firstID = try t.unwrap(try db.openPages().first?.id)
+
+        clock.advance(10)
+        gate.chromeForeground = false
+        monitor.contextDidChange()           // 切走 Chrome，标签页封口
+        clock.advance(4)
+        gate.chromeForeground = true
+        monitor.handle(tabEvent(.tabActivated, tabId: 1, url: url, at: clock.now))
+
+        t.equal(try db.pageCount(), 1, "同 URL 应接续")
+        t.equal(try db.openPages().first?.id, firstID, "应沿用同一行")
+        clock.advance(3)
+        monitor.shutdown()
+
+        let pages = try db.pages(overlapping: recentRange(now: clock.now))
+        t.equal(pages.count, 1)
+        t.equal(pages.first?.durationSeconds, 17, "10 + 4 秒空隙 + 3 秒")
+    }
+
+    t.test("不接续：回来时已是另一个 URL") {
+        let (monitor, db, clock, gate) = try makeTabMonitor(t)
+        monitor.handle(tabEvent(.tabActivated, tabId: 1, url: "https://example.com/a", at: clock.now))
+        clock.advance(10)
+        gate.chromeForeground = false
+        monitor.contextDidChange()
+        clock.advance(4)
+        gate.chromeForeground = true
+        monitor.handle(tabEvent(.tabActivated, tabId: 2, url: "https://example.com/b", at: clock.now))
+        clock.advance(2)                     // 新段要活过 <1s 噪声过滤
+        monitor.shutdown()
+
+        t.equal(try db.pageCount(), 2, "URL 不同不应合并")
+    }
+
+    t.test("不接续：中间出现过 page_gap") {
+        let (monitor, db, clock, gate) = try makeTabMonitor(t)
+        let url = "https://example.com/a"
+        monitor.handle(tabEvent(.tabActivated, tabId: 1, url: url, at: clock.now))
+        clock.advance(10)
+        gate.chromeForeground = false
+        monitor.contextDidChange()
+
+        // 回到 Chrome 但先落到不支持统计的页面（chrome://），产生 page_gap。
+        clock.advance(4)
+        gate.chromeForeground = true
+        monitor.handle(tabEvent(.tabActivated, tabId: 2, url: "chrome://settings", at: clock.now))
+        t.expect(try db.gaps(overlapping: recentRange(now: clock.now)).count > 0, "应有 page_gap")
+        clock.advance(3)
+        monitor.handle(tabEvent(.tabActivated, tabId: 1, url: url, at: clock.now))
+        clock.advance(2)                     // 新段要活过 <1s 噪声过滤
+        monitor.shutdown()
+
+        t.equal(try db.pageCount(), 2, "跨过 page_gap 不能接续，否则时间重复计数")
     }
 }
 

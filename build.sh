@@ -7,15 +7,16 @@ CONFIG="${CONFIG:-release}"
 APP_NAME="TimeTrace"
 BUNDLE_ID="com.timetrace.TimeTrace"
 APP_DIR="$PWD/$APP_NAME.app"
-VERSION="0.8.0"
+VERSION="0.8.1"
 
 export MACOSX_DEPLOYMENT_TARGET=14.0
 
 echo "==> swift build -c $CONFIG"
-swift build -c "$CONFIG" --product "$APP_NAME"
-swift build -c "$CONFIG" --product "TimeTraceNativeHost"
+# CLT-only 环境里 SwiftPM 的 sandbox-exec 可能拿不到权限，显式关掉（不影响编译产物）。
+swift build -c "$CONFIG" --disable-sandbox --product "$APP_NAME"
+swift build -c "$CONFIG" --disable-sandbox --product "TimeTraceNativeHost"
 
-BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
+BIN_DIR="$(swift build -c "$CONFIG" --disable-sandbox --show-bin-path)"
 BIN="$BIN_DIR/$APP_NAME"
 HOST_BIN="$BIN_DIR/TimeTraceNativeHost"
 if [ ! -x "$BIN" ]; then

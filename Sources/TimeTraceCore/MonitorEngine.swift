@@ -36,6 +36,10 @@ public final class MonitorEngine {
         isRunning && status == .running && ChromeIntegration.isChrome(currentApp)
     }
 
+    /// 当前页面的归一化 URL key。AppDelegate 接到 TabMonitor 上。
+    /// 只有 Chrome 需要它做「同一个 URL」判定；返回 nil 时不接续，避免错合并。
+    public var currentPageURLKey: (() -> String?)?
+
     public let idleThreshold: Double
     public let heartbeatInterval: Double
 
@@ -44,6 +48,8 @@ public final class MonitorEngine {
         let app: AppIdentity
         let startedAt: Date
         let monoStart: UInt64
+        /// 接续上一条得来的段：关闭时不能再被「<1 秒噪声」规则误删。
+        let isReused: Bool
     }
 
     private let database: TimeTraceDatabase
@@ -301,18 +307,67 @@ public final class MonitorEngine {
 
     private func startSegment(_ app: AppIdentity) {
         let now = clock.now
+
+        // 写入时接续：短暂切走又切回同一个应用（Chrome 还要求同一个 URL）时，
+        // 不产生新行，而是把上一条重新打开继续累积。历史行一条不改。
+        if let reused = tryReuseLastSegment(app: app, now: now) {
+            openSegment = reused
+            currentApp = app
+            writeHeartbeat(now)
+            log("接续记录：\(app.name)（沿用第 \(reused.id) 条，空隙计入时长）")
+            return
+        }
+
         do {
             let id = try database.insertOpenSegment(appName: app.name,
                                                     bundleID: app.bundleID,
                                                     startedAt: now,
                                                     createdAt: now)
-            openSegment = OpenSegment(id: id, app: app, startedAt: now, monoStart: clock.uptimeNanoseconds)
+            openSegment = OpenSegment(id: id, app: app, startedAt: now,
+                                      monoStart: clock.uptimeNanoseconds, isReused: false)
             currentApp = app
             writeHeartbeat(now)
             log("开始记录：\(app.name)（\(app.bundleID ?? "无 bundle id")）")
         } catch {
             log("写入开始记录失败：\(error)", tag: "ERROR")
         }
+    }
+
+    /// 尝试把新段接续到最近一条已闭合段上。
+    ///
+    /// 三个条件缺一不可：同一个应用、空隙在 [0, 10] 秒内、Chrome 还必须是同一个 URL。
+    /// 空隙按用户选择计入时长：单调时钟基线回溯到上一条的 started_at，
+    /// 所以最终 `duration = 现在的 wall time - 上一条的 started_at`（含中间空档）。
+    private func tryReuseLastSegment(app: AppIdentity, now: Date) -> OpenSegment? {
+        guard let last = try? database.lastClosedSegment(),
+              let endedAt = last.endedAt else { return nil }
+
+        // 同一个应用：用 AppIdentity.key 判（bundle id 优先，无 bundle id 回退名称）。
+        let lastApp = AppIdentity(name: last.appName, bundleID: last.bundleID)
+        guard lastApp == app else { return nil }
+
+        let gap = now.timeIntervalSince(endedAt)
+        guard gap >= RecordContinuity.minReuseGap,
+              gap <= RecordContinuity.maxReuseGap else { return nil }
+
+        // Chrome 必须同一个页面。任意一侧拿不到 URL 就宁可不接续：
+        // 拿不到时无法证明"还是同一件事"，错合并的代价高于多一行。
+        if ChromeIntegration.isChrome(app) {
+            guard let current = currentPageURLKey?(),
+                  let previous = try? database.lastPageURLKey(appUsageID: last.id),
+                  current == previous else { return nil }
+        }
+
+        guard (try? database.reopenSegment(id: last.id)) != nil else { return nil }
+
+        // 单调时钟基线回溯到上一条的起点：elapsed 从原 started_at 算起，空隙自然计入。
+        let elapsed = max(0, now.timeIntervalSince(last.startedAt))
+        let backdate = UInt64(elapsed * 1_000_000_000)
+        return OpenSegment(id: last.id,
+                           app: app,
+                           startedAt: last.startedAt,
+                           monoStart: clock.uptimeNanoseconds &- backdate,
+                           isReused: true)
     }
 
     @discardableResult
@@ -334,15 +389,17 @@ public final class MonitorEngine {
         )
 
         do {
-            if seconds < 1 {
+            if seconds < 1 && !segment.isReused {
                 // 快速 Alt-Tab 产生的 <1 秒噪声行不入库，保证明细表可读。
+                // 接续来的段例外：它已经含有一条真实历史，删掉会连带丢掉过去那段。
                 try database.deleteSegment(id: segment.id)
                 log("丢弃 <1s 片段：\(segment.app.name)（\(reason)）")
             } else {
+                let written = max(1, Int(seconds.rounded()))
                 try database.closeSegment(id: segment.id,
                                           endedAt: end,
-                                          durationSeconds: Int(seconds.rounded()))
-                log("结束记录：\(segment.app.name) \(Int(seconds.rounded()))s（\(reason)）")
+                                          durationSeconds: written)
+                log("结束记录：\(segment.app.name) \(written)s（\(reason)）")
             }
         } catch {
             log("结束记录失败：\(error)", tag: "ERROR")

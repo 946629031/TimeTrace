@@ -28,6 +28,21 @@ public final class TabMonitor {
     public private(set) var knownPage: TabPage?
     public private(set) var isRecording: Bool = false
 
+    /// 当前页面的归一化 URL key，供 MonitorEngine 判「Chrome 还是同一个页面」。
+    /// 用 `knownPage`（最后一次上报）而不是 `openPage`：引擎在切回前台的瞬间就要判定，
+    /// 那时标签页段还没重新打开。
+    public var currentPageURLKey: String? {
+        guard let page = knownPage else { return nil }
+        return PageURLKey.normalize(page.url)
+    }
+
+    private struct ClosedPageInfo {
+        let id: Int64
+        let urlKey: String
+        let startedAt: Date
+        let endedAt: Date
+    }
+
     private struct KnownTab {
         let tabId: Int
         let windowId: Int
@@ -57,6 +72,8 @@ public final class TabMonitor {
     private var openPage: OpenPage?
     private var openGap: OpenGap?
     private var lastBoundary: Date?
+    /// 刚刚封口的页面段。只有它可能被接续；一旦中间出现别的页面或 page_gap 就清空。
+    private var lastClosedPage: ClosedPageInfo?
 
     public init(database: TimeTraceDatabase,
                 clock: TimeSource = SystemTimeSource(),
@@ -204,6 +221,17 @@ public final class TabMonitor {
         let appUsageID = currentAppUsageID()
 
         if let page = pending?.page {
+            // 写入时接续：同一个 URL、空隙够小就把刚封口的那条重新打开，
+            // 不新写一行。与 MonitorEngine 的 app 段接续用同一个阈值。
+            if let reused = tryReuseLastPage(page: page, at: start) {
+                openPage = OpenPage(id: reused.id, tab: pending!, page: page, startedAt: reused.startedAt)
+                openGap = nil
+                knownPage = page
+                isRecording = true
+                lastBoundary = start
+                log("接续标签页：\(page.domain) — \(page.title ?? page.url)（空隙计入时长）")
+                return
+            }
             do {
                 let id = try database.insertOpenPage(
                     appUsageID: appUsageID,
@@ -229,7 +257,26 @@ public final class TabMonitor {
         }
     }
 
+    /// 把刚封口的同 URL 页面段重新打开。任一侧拿不到归一化的 url_key 就不接续，
+    /// 免得把「不知道是什么页面」的时间错算成当前页面。
+    private func tryReuseLastPage(page: TabPage, at start: Date) -> ClosedPageInfo? {
+        guard let last = lastClosedPage else { return nil }
+        let urlKey = PageURLKey.normalize(page.url)
+        guard last.urlKey == urlKey else { return nil }
+
+        let gap = start.timeIntervalSince(last.endedAt)
+        guard gap >= RecordContinuity.minReuseGap,
+              gap <= RecordContinuity.maxReuseGap else { return nil }
+
+        guard (try? database.reopenPage(id: last.id)) != nil else { return nil }
+        lastClosedPage = nil
+        return last
+    }
+
     private func openGap(reason: String, at date: Date, now: Date, appUsageID: Int64?) {
+        // 中间出现 page_gap 就跨不过去了：那段未知时间有自己的行，
+        // 若还接续旧页面，会和 gap 在时间上重叠、重复计数。
+        lastClosedPage = nil
         do {
             let id = try database.insertOpenGap(
                 appUsageID: appUsageID,
@@ -254,9 +301,17 @@ public final class TabMonitor {
             do {
                 if seconds < 1 {
                     try database.deletePage(id: page.id)
+                    lastClosedPage = nil      // 这一段已不存在，不能作为接续候选
                     log("丢弃 <1s 标签页：\(page.page.domain)")
                 } else {
                     try database.closePage(id: page.id, endedAt: end, durationSeconds: seconds)
+                    // 只记住刚封口的这一段。之后若出现别的页面或 page_gap，会立刻清空。
+                    lastClosedPage = ClosedPageInfo(
+                        id: page.id,
+                        urlKey: PageURLKey.normalize(page.page.url),
+                        startedAt: page.startedAt,
+                        endedAt: end
+                    )
                     log("结束标签页：\(page.page.domain) \(seconds)s")
                 }
             } catch {

@@ -96,6 +96,24 @@ public final class SystemTimeSource: TimeSource {
     public var uptimeNanoseconds: UInt64 { DispatchTime.now().uptimeNanoseconds }
 }
 
+// MARK: - 段接续
+
+/// 「写入时接续」的判定参数。
+///
+/// 明细里经常出现两条相邻、同一应用（Chrome 还是同一个 URL）的记录：中间那几秒
+/// 用户切到了不记录的应用（Dock/通知中心）或另一个窗格又切回来，采集器把段封了口。
+/// 视觉上就是同一件事被拆成两行。
+///
+/// 处理办法不是事后改数据，而是**在新段开始时接续上一条**：空隙够小就把上一条
+/// 重新打开继续累积，库里从头到尾只有一行。历史行一条不改，只在写入路径生效。
+public enum RecordContinuity {
+    /// 允许接续的最大空隙（秒）。空隙超过它说明用户真的离开过，应当分成两段。
+    public static let maxReuseGap: Double = 10
+
+    /// 空隙小时一并计入时长，这里给出判定容差：负数空隙（重叠的坏数据）不接续。
+    public static let minReuseGap: Double = 0
+}
+
 // MARK: - 时间格式
 
 public enum Timestamp {

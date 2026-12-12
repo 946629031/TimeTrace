@@ -265,4 +265,79 @@ func runMonitorEngineTests(_ t: TestHarness) {
         t.equal(safariRow.durationSeconds, 10)
         engine.shutdown()
     }
+
+    // MARK: 写入时接续（相邻同应用段合并）
+
+    t.test("接续：切到不记录的应用再回来，只留一行且空隙计入") {
+        let (engine, db, clock) = try makeEngine()
+        engine.bootstrap(frontmost: safari, idleSeconds: 0)
+        let firstID = try t.unwrap(try db.openSegments().first?.id)
+        clock.advance(10)
+        engine.noteFrontmost(selfApp)        // 不记录的应用，切走时不写行
+        clock.advance(4)
+        engine.noteFrontmost(safari)
+        clock.advance(3)
+        engine.shutdown()
+
+        let rows = try db.records(overlapping: recentRange(now: clock.now))
+        t.equal(rows.count, 1, "应接续成一行，而不是两行")
+        t.equal(rows.first?.id, firstID, "应沿用同一行的 id")
+        t.equal(rows.first?.durationSeconds, 17, "10 + 4 秒空隙 + 3 秒")
+    }
+
+    t.test("不接续：空隙超过 10 秒") {
+        let (engine, db, clock) = try makeEngine()
+        engine.bootstrap(frontmost: safari, idleSeconds: 0)
+        clock.advance(10)
+        engine.noteFrontmost(selfApp)
+        clock.advance(12)
+        engine.noteFrontmost(safari)
+        clock.advance(2)                     // 新段要活过 <1s 噪声过滤
+        engine.shutdown()
+
+        t.equal(try db.segmentCount(), 2, "12 秒空隙应分成两段")
+    }
+
+    t.test("不接续：切回来时已是另一个应用") {
+        let (engine, db, clock) = try makeEngine()
+        engine.bootstrap(frontmost: safari, idleSeconds: 0)
+        clock.advance(10)
+        engine.noteFrontmost(selfApp)
+        clock.advance(3)
+        engine.noteFrontmost(terminal)
+        clock.advance(2)
+        engine.shutdown()
+
+        t.equal(try db.segmentCount(), 2)
+        let rows = try db.records(overlapping: recentRange(now: clock.now))
+        t.equal(Set(rows.map(\.appName)), Set(["Safari", "Terminal"]))
+    }
+
+    t.test("不接续：中间记录过另一个应用") {
+        let (engine, db, clock) = try makeEngine()
+        engine.bootstrap(frontmost: safari, idleSeconds: 0)
+        clock.advance(10)
+        engine.noteFrontmost(terminal)
+        clock.advance(2)
+        engine.noteFrontmost(selfApp)
+        clock.advance(1)
+        engine.noteFrontmost(safari)
+        clock.advance(2)                     // 新段要活过 <1s 噪声过滤
+        engine.shutdown()
+
+        t.equal(try db.segmentCount(), 3, "Safari / Terminal / Safari 不能跨过中间应用合并")
+    }
+
+    t.test("不接续：Chrome 拿不到页面 URL 时宁可不合并") {
+        let (engine, db, clock) = try makeEngine()
+        engine.bootstrap(frontmost: chrome, idleSeconds: 0)   // 未注入 currentPageURLKey
+        clock.advance(10)
+        engine.noteFrontmost(selfApp)
+        clock.advance(2)
+        engine.noteFrontmost(chrome)
+        clock.advance(2)                     // 新段要活过 <1s 噪声过滤
+        engine.shutdown()
+
+        t.equal(try db.segmentCount(), 2, "无法证明是同一个 URL，就不接续")
+    }
 }
