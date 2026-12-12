@@ -9,11 +9,32 @@ import Foundation
 /// - 时长优先用单调时钟，墙钟只用于展示与跨日裁剪，并对墙钟回拨/睡眠跳变做钳制。
 /// - 本类在主线程/单线程使用（AppKit 通知 + 一个 5 秒 Timer），内部不再加锁。
 public final class MonitorEngine {
+    /// 最近一次被关闭的 app 片段。TabMonitor 用它把标签页片段封口到
+    /// 与 Chrome 的 app_usage 完全相同的结束时间（闲置回溯封口时尤其重要）。
+    public struct ClosedSegmentInfo: Equatable, Sendable {
+        public let app: AppIdentity
+        public let endedAt: Date
+        public let durationSeconds: Int
+        public let reason: String
+    }
+
     // 对外只读状态
     public private(set) var status: MonitorStatus = .running
     public private(set) var currentApp: AppIdentity?
     public private(set) var lastIdleSeconds: Double = 0
     public private(set) var isRunning = false
+    public private(set) var lastClosedSegment: ClosedSegmentInfo?
+
+    /// 记录上下文变化（前台应用/闲置/暂停/睡眠/锁屏/片段开关）时回调。
+    /// TabMonitor 订阅它来开/封标签页片段。默认 nil，自测不受影响。
+    public var onContextChange: (() -> Void)?
+
+    public var currentSegmentID: Int64? { openSegment?.id }
+
+    /// 是否正在记录 Chrome（状态机判定，TabMonitor 直接复用，不另写一套）。
+    public var isRecordingChrome: Bool {
+        isRunning && status == .running && ChromeIntegration.isChrome(currentApp)
+    }
 
     public let idleThreshold: Double
     public let heartbeatInterval: Double
@@ -75,11 +96,13 @@ public final class MonitorEngine {
         recompute()
         if !idle { startSegmentIfPossible() }
         log("监控启动：前台=\(frontmost?.name ?? "无")，闲置=\(String(format: "%.1f", idleSeconds))s，阈值=\(Int(idleThreshold))s")
+        notifyContextChange()
     }
 
     /// 正常退出：结束当前片段、结束会话、刷新 WAL。
     public func shutdown() {
         guard isRunning else { return }
+        defer { notifyContextChange() }
         let now = clock.now
         closeCurrent(at: now, reason: "quit")
         if let pauseStartedAt {
@@ -109,6 +132,7 @@ public final class MonitorEngine {
     /// NSWorkspace 激活通知入口。传入 nil 表示"没有可记录的前台应用"。
     public func noteFrontmost(_ app: AppIdentity?) {
         guard isRunning else { return }
+        defer { notifyContextChange() }
         let recordableApp = recordable(app)
 
         // 不可记录状态（暂停/闲置/睡眠/锁屏）下只更新"待恢复后再记"的应用，
@@ -145,6 +169,7 @@ public final class MonitorEngine {
         guard isRunning, let current = openSegment, current.app.key == app.key else { return }
         closeCurrent(at: clock.now, reason: "terminated")
         if pendingApp?.key == app.key { pendingApp = nil }
+        notifyContextChange()
     }
 
     // MARK: - 闲置状态机
@@ -152,6 +177,7 @@ public final class MonitorEngine {
     /// 5 秒 Timer 调用，只影响内存状态；`idleSeconds` 来自 CGEventSource。
     public func tick(idleSeconds: Double) {
         guard isRunning else { return }
+        defer { notifyContextChange() }
         lastIdleSeconds = idleSeconds
         let shouldIdle = idleSeconds >= idleThreshold
 
@@ -187,6 +213,7 @@ public final class MonitorEngine {
         writeHeartbeat(clock.now)
         recompute()
         log("系统睡眠：已封口当前片段")
+        notifyContextChange()
     }
 
     public func endSleep() {
@@ -196,6 +223,7 @@ public final class MonitorEngine {
         idle = true
         recompute()
         log("系统唤醒：等待用户输入后恢复记录")
+        notifyContextChange()
     }
 
     public func lockScreen() {
@@ -205,6 +233,7 @@ public final class MonitorEngine {
         writeHeartbeat(clock.now)
         recompute()
         log("屏幕锁定：已封口当前片段")
+        notifyContextChange()
     }
 
     public func unlockScreen() {
@@ -213,12 +242,14 @@ public final class MonitorEngine {
         idle = true
         recompute()
         log("屏幕解锁：等待用户输入后恢复记录")
+        notifyContextChange()
     }
 
     // MARK: - 暂停 / 恢复
 
     public func setPaused(_ paused: Bool) {
         guard isRunning, paused != userPaused else { return }
+        defer { notifyContextChange() }
         let now = clock.now
         if paused {
             closeCurrent(at: now, reason: "pause")
@@ -295,6 +326,12 @@ public final class MonitorEngine {
         // 时长用未钳制的 endWall 估算：即使墙钟回拨，单调时钟仍然可信。
         let end = max(endWall, segment.startedAt)
         let seconds = max(0, explicitDuration ?? estimatedDuration(segment, endingAt: endWall))
+        lastClosedSegment = ClosedSegmentInfo(
+            app: segment.app,
+            endedAt: end,
+            durationSeconds: Int(seconds.rounded()),
+            reason: reason
+        )
 
         do {
             if seconds < 1 {
@@ -396,5 +433,9 @@ public final class MonitorEngine {
 
     private func log(_ message: String, tag: String = "INFO") {
         logger?.log(message, tag: tag)
+    }
+
+    private func notifyContextChange() {
+        onContextChange?()
     }
 }
