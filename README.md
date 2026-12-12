@@ -1,10 +1,19 @@
 # 时迹 TimeTrace
 
-本地优先的 macOS 前台应用时间记录器。Phase 1 已完成：自动记录前台 APP 使用时长、SQLite 本地持久化、今日/历史统计、菜单栏暂停与恢复。
+本地优先的 macOS 前台应用时间记录器。Phase 1 记录前台 APP 使用时长、SQLite 本地持久化、今日/历史统计、菜单栏暂停与恢复;
+Phase 2 加入 **Chrome 标签页级记录**(URL/标题/域名/时长)与网站排行。
 
 ![今日界面](docs/images/ui-today.png)
 
-## 当前能力（Phase 1）
+Phase 2 的网站排行（真实窗口渲染）：
+
+![网站排行](docs/images/ui-sites.png)
+
+> 左栏在默认窗口高度下需要滚动才能看完「页面 Top」与对账行；把窗口拉高即可。
+
+## 当前能力
+
+### Phase 1（应用时长）
 
 - 自动记录前台应用：应用名、Bundle ID、开始/结束时间、有效时长。
 - 应用切换立即封口上一条；同一应用重复激活通知不会产生重复行。
@@ -16,6 +25,16 @@
 - 历史统计：日期选择、前后翻页、回到今天；按本地日界裁剪跨日记录。
 - 菜单栏常驻：打开主窗口、暂停/恢复、退出。关闭主窗口不退出，后台继续记录。
 - 全程离线：不联网、不截图、不监听按键内容，只保存 APP 名称/BundleID/时间。
+
+### Phase 2（Chrome 标签页）
+
+- 记录当前标签页：URL、标题、域名、开始/结束时间、时长；只在 **Chrome 是前台且用户不闲置** 时累加。
+- 切标签页/切窗口/Chrome 失焦/进入闲置/睡眠 → 当前标签页立即封口。
+- 今日视图「网站排行」：按域名聚合时长与占比(分母是 Chrome 总时长)，并给出该域名下最长的页面标题 Top 5。
+- 明细表里 Chrome 行可展开，查看该时段内的标签页。
+- 对账：`Chrome 总时长 = 网站明细 + 间隙 + 未归类`，界面上直接显示这三个数字。
+- 间隙带原因：扩展未上报 / 非网页页面(chrome://、扩展页、file:) / 页面信息缺失。
+- 隐私不变：只存 URL/标题/域名/时间，不读页面正文、不截图、不联网。
 
 ## 环境要求
 
@@ -48,10 +67,34 @@ xattr -dr com.apple.quarantine TimeTrace.app
 - 关闭主窗口后菜单栏图标仍常驻，记录不中断；点菜单栏「打开主窗口」可恢复界面。
 - 退出请用菜单栏「退出时迹」或 `kill -TERM <pid>`；正常退出会封口当前记录。
 
+## Chrome 标签页记录（Phase 2，可选）
+
+Phase 2 的标签页记录需要一次性手动安装 Chrome 扩展。**不装也能用**，只是没有网站排行，
+Chrome 的使用会全部算作「扩展未上报」间隙。
+
+```bash
+./build.sh            # 产出 TimeTrace.app（内含 TimeTraceNativeHost）
+./install-host.sh     # 写 Chrome 的 Native Messaging host 清单（可重复执行）
+open TimeTrace.app    # 时迹要在运行
+```
+
+然后：
+
+1. Chrome 打开 `chrome://extensions`，右上角开启「开发者模式」
+2. 「加载已解压的扩展程序」→ 选择 `chrome-extension/` 目录
+3. 确认扩展 ID 是 `dfdhmnbnckefaeeiiphdblpenkmignkj`（host 清单与代码都写死了这个 ID）
+4. 启用扩展，**完全退出 Chrome（Cmd+Q）后重新打开**
+5. 浏览几个网页、切几个标签页 → 时迹「网站排行」出现域名即成功
+
+细节与排错见 [chrome-extension/README.md](chrome-extension/README.md)。
+
+> 改了扩展源码要 `npm --prefix chrome-extension run build`，Chrome 读的是 `dist/background.js`。
+> `install-host.sh` 写进清单的 `path` 指向**当前项目里的** `TimeTrace.app`，所以移动或删除项目目录后要重跑一次。
+
 ## 测试
 
 ```bash
-./test.sh           # 24 个自测用例
+./test.sh           # 46 个自测用例（24 项 Phase 1 + 22 项 Phase 2）
 ```
 
 > 本机只有 Command Line Tools，**没有 XCTest.framework**，`swift test` 会报 `XCTest not available`。
@@ -69,6 +112,11 @@ xattr -dr com.apple.quarantine TimeTrace.app
 | `TIMETRACE_TEST_AUTOCLOSE_SECONDS` | N 秒后调用 `performClose` 关闭主窗口 |
 | `TIMETRACE_TEST_PAUSE_AT` / `TIMETRACE_TEST_RESUME_AT` | N 秒后触发暂停 / 恢复 |
 | `TIMETRACE_TEST_SLEEP_AT` / `TIMETRACE_TEST_WAKE_AT` | N 秒后模拟 `willSleep` / `didWake` |
+| `TIMETRACE_TEST_ACTIVE_AT` | N 秒后调用 `engine.tick(idleSeconds: 0)`，模拟闲置轮询发现「恢复活动」 |
+| `TIMETRACE_TEST_IDLE_AT` | N 秒后调用 `engine.tick(idleSeconds: 阈值)`，模拟闲置轮询发现「已闲置」 |
+| `TIMETRACE_TEST_FREEZE_IDLE=1` | 不启动真实的 5 秒闲置 Timer，闲置状态只由上面两个钩子驱动 |
+| `TIMETRACE_SOCKET_PATH` | 覆盖标签页 socket 路径（host 与 App 必须一致） |
+| `TIMETRACE_LOG_DISABLED=1` | 不写日志文件 |
 | `TIMETRACE_SNAPSHOT_PATH` | 启动 2 秒后把真实主窗口渲染成 PNG（验收截图） |
 | `TIMETRACE_SNAPSHOT_DAY_OFFSET` | 截图前把界面切到 N 天前（验收历史页） |
 
@@ -79,23 +127,46 @@ TIMETRACE_TEST_MODE=1 TIMETRACE_DB_PATH=/tmp/tt.sqlite3 \
   ./TimeTrace.app/Contents/MacOS/TimeTrace
 ```
 
+假 Native Messaging 客户端（不装 Chrome 也能验链路，要求 Chrome 在前台）：
+
+```bash
+# 终端 A：用临时库和临时 socket 启动时迹
+TIMETRACE_TEST_MODE=1 TIMETRACE_DB_PATH=/tmp/tt-p2.sqlite3 \
+TIMETRACE_SOCKET_PATH=/tmp/tt-p2.sock \
+  ./TimeTrace.app/Contents/MacOS/TimeTrace
+
+# 终端 B：灌入 3 个标签页事件，最后发 window-blur
+node scripts/fake-native-client.mjs \
+  --host ./TimeTrace.app/Contents/MacOS/TimeTraceNativeHost \
+  --socket /tmp/tt-p2.sock
+# 验证 host 的 origin 校验：加 --bad-origin，期望退出码 3
+# 只发一条事件（验证闲置封口）：加 --single
+```
+
 ## 数据与隐私
 
 - 数据库：`~/Library/Application Support/com.timetrace.TimeTrace/timetrace.sqlite3`
 - 日志：同目录 `timetrace.log`（只含应用切换/状态/错误，不含输入内容）
-- 表：`app_usage`、`monitor_session`、`meta`（心跳/游标）
+- 标签页 socket：同目录 `timetrace-tabs.sock`（权限 0600，只在本机文件系统，不监听端口）
+- 表：`app_usage`、`monitor_session`、`meta`（Phase 1）；`page_usage`、`page_gap`（Phase 2）
+- schema 版本：`PRAGMA user_version = 2`，1→2 只新增表，老数据原样保留
 - 时间统一 ISO8601 UTC 存储，展示时转本地时区；跨日查询用本地日界换算，不做字符串截断。
-- 隐私红线：不采集键鼠内容、不截图、不读网页、不联网上传。
+- 隐私红线：不采集键鼠内容、不截图、不读页面正文、不联网上传。
+- Chrome 扩展权限只有 `tabs` / `nativeMessaging` / `storage`，没有 `history` / `cookies` / `webRequest`。
 
 ## 目录结构
 
 ```
-Package.swift               SPM 工程定义（core 库 + app + 自测执行器）
-build.sh / Makefile         构建并组装 TimeTrace.app
+Package.swift               SPM 工程定义（core 库 + app + native host + 自测执行器）
+build.sh / Makefile         构建并组装 TimeTrace.app（含 TimeTraceNativeHost）
 test.sh                     运行自测
-Sources/TimeTraceCore/      无 UI 的核心：SQLite、状态机、统计、时间/日志
-Sources/TimeTrace/          AppKit + SwiftUI 外壳：窗口、菜单栏、视图
+install-host.sh             写 Chrome Native Messaging host 清单（幂等）
+Sources/TimeTraceCore/      无 UI 的核心：SQLite/schema 迁移、两个状态机、页面统计、事件协议
+Sources/TimeTrace/          AppKit + SwiftUI 外壳：窗口、菜单栏、视图、标签页 socket 服务端
+Sources/TimeTraceNativeHost/ Chrome 拉起的 stdio host：origin 校验 + 帧解析 + 转发
 Sources/TimeTraceSelfTest/  自测执行器
+chrome-extension/           MV3 扩展（src/ 源码、dist/ 编译产物、README 说明）
+scripts/                    验收脚本（假 Native Messaging 客户端）
 Tests/                      已移除（CLT 无 XCTest，见 ADR-009）
 docs/design.md              架构、状态机、数据库、时序
 docs/images/                真实界面截图
@@ -111,10 +182,23 @@ docs/images/                真实界面截图
 - 验收报告：[REPORT.md](REPORT.md)
 - 变更记录：[CHANGELOG.md](CHANGELOG.md)
 
-## 已知限制（Phase 1）
+## 已知限制
+
+### Phase 1
 
 - 崩溃最多丢失一个心跳间隔（默认 15 秒）的时长；<1 秒片段直接丢弃。
 - 时迹自身的使用不计入统计；切到时迹会结束上一条记录。
-- 闲置阈值固定 180 秒（仅测试可用环境变量覆盖），Phase 2 再做偏好设置。
+- 闲置阈值暂固定 180 秒（仅测试可用环境变量覆盖），偏好设置窗口留待 Phase 3。
 - 暂停状态不跨重启保留（重启后默认运行）。
 - ad-hoc 签名，未做公证；跨机器分发需要自行签名/公证。
+
+### Phase 2
+
+- **只支持 Chrome**（含 beta/canary 的 bundle id 判定），Safari/Firefox/Edge 不记录标签页。
+- 标签页时长只在「Chrome 前台 + 不闲置 + 未暂停」时累加；切到别的应用立刻停，所以标签页时长
+  之和通常小于 Chrome 的应用时长，差额被划分为未归类。
+- 扩展没装、被禁用、service worker 被回收期间，Chrome 的时间只能记成「扩展未上报」间隙。
+- Chrome 使用多窗口时，失焦窗口的标签页不累加；重新聚焦后从当下重新开片段。
+- 标签页边界取自浏览器事件时间戳，与 App 收到时刻有几毫秒差；远小于 1 秒噪声阈值。
+- `install-host.sh` 写入的 host 路径指向当前项目里的 `TimeTrace.app`，移动目录后需重跑。
+- 未安装的扩展不影响应用计时；这是刻意的降级设计。

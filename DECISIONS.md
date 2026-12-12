@@ -172,3 +172,129 @@ Dock 留一个空壳也不好看。动态切换兼顾“常驻后台”和“正
 
 **理由**：唤醒后系统事件可能误报、用户也可能只是碰了一下电源键。等待真实输入可以避免
 把“刚唤醒但人不在”的时间算进使用时长。误差最多 5 秒，且方向是少记而不是多记。
+
+---
+
+## ADR-012: host 与主 App 用本机 Unix domain socket 通信
+
+**背景**: Chrome 启动的 Native Messaging host 是一个短命的标准 IO 子进程, 需要把事件交给
+长期运行的主 App。候选方案: XPC / 分布式通知 / Unix domain socket / 本地 HTTP。
+
+**决策**:
+
+- 用 **Unix domain socket**, 文件位于
+  `~/Library/Application Support/com.timetrace.TimeTrace/timetrace-tabs.sock`,
+  权限 `0600`。
+- 协议是**一行一个 UTF-8 JSON**(`TabEvent`), 由 host 把 Chrome 的
+  `4 字节 LE 长度 + JSON` 帧转换过来。
+- 主 App 侧 `TabEventServer` 只 `bind` 文件系统路径, **不监听任何 TCP 端口**。
+
+**为什么不选其他**:
+
+- **XPC**: 需要 `MachServices` + 签名要求, ad-hoc 签名(ADR-001)下不稳;
+  且 host 是 Chrome 拉起的进程, 不是 App 的 helper, 注册 Mach service 很别扭。
+- **分布式通知**: 只能带很小的 userInfo, 没有投递确认, 丢失无法感知。
+- **本地 HTTP**: 要占端口, 任何本机进程都能连, 隐私红线容易破。
+- **socket**: 有文件权限(0600)把关, 有 TCP 式背压与断线感知, 实现不到 200 行。
+
+**代价**: 主 App 没运行时 host 只能丢弃事件(限频打 stderr); 主 App 崩溃留下的
+socket 文件需要在启动时 `unlink` 后重建(已实现)。
+
+**可测性**: `TIMETRACE_SOCKET_PATH` 可覆盖路径, 自测与假客户端都用它。
+
+---
+
+## ADR-013: 固定扩展 ID + host 侧 origin 校验
+
+**背景**: Chrome 每次以 `argv[1]` 把扩展 origin 传给 host, 官方要求 host 校验,
+否则任意扩展都能连上本地 host 偷数据。而 unpacked 扩展每次重载 ID 会变, 除非
+`manifest.json` 里有 `key`。
+
+**决策**:
+
+- `chrome-extension/manifest.json` 带 `key`(RSA 公钥 DER base64), 扩展 ID 固定为
+  `dfdhmnbnckefaeeiiphdblpenkmignkj`。
+- 同一 ID 写死在三处, 必须同步: `ChromeIntegration.extensionID`、
+  `install-host.sh` 的 `allowed_origins`、`fake-native-client.mjs`。
+- host 启动时校验 `argv[1]`, 不匹配立即 `exit(3)`。
+- `install-host.sh` 在写清单前用 node 从 `manifest.key` 重新推导 ID, 与写死值
+  不一致就报错退出, 防止"改了密钥忘了改代码"。
+
+**代价**: 换密钥要同时改 3 个地方(脚本会帮你发现)。私钥 `keys/*.pem` 已 gitignore,
+只在需要重新生成 ID 时用。
+
+---
+
+## ADR-014: schema v2, 新增 page_usage 与 page_gap
+
+**背景**: 规格只给了 `page_usage` 一张表, 但要求"Chrome 总时长与标签页时长之和的差额
+可解释"。
+
+**决策**:
+
+- `page_usage` 按规格建表, 只多一列 `host`(完整主机名, 便于排查 `www.` 归一问题)。
+- 新增 **`page_gap`** 表: 同样是"在 Chrome 里但没算到具体页面"的时间, 带 `reason`:
+  - `no-tab-event`: 扩展没上报(未安装/未唤醒/断线)
+  - `unsupported-url`: 非 http/https(chrome://、扩展页、file:)
+  - `missing-data`: 事件里没有 URL
+- 迁移用 `PRAGMA user_version`, 1 → 2 只做 `CREATE TABLE IF NOT EXISTS`,
+  **不改任何旧表**, 老数据原样保留(自测用例覆盖"老库升级后旧记录仍在")。
+- 对账恒等式: `Chrome 总时长 = 页面时长 + 间隙时长 + 未归类时长`。
+  未归类是切换瞬间、<1s 噪声过滤、窗口失焦后事件停止这几类, 界面上写明。
+
+**为什么不把间隙塞进 page_usage 的伪记录**: 会污染域名排行, 且 url/domain 非空约束
+无意义; 单独一张表语义干净, 也能按 reason 聚合。
+
+---
+
+## ADR-015: 标签页时间边界取事件时间戳, 引擎变化取引擎时间
+
+**背景**: 标签页切换的"那一刻"只有浏览器知道(事件的 `ts`), 而失焦/闲置/暂停只有引擎知道。
+
+**决策**:
+
+- 收到 `tab-activated` / `tab-updated` / `window-blur`: 用事件 `ts` 作为上一条的
+  `ended_at` 与下一条的 `started_at`, 保证**首尾相接、不重叠不留缝**。
+- 引擎状态变化(`onContextChange`): 用引擎给出的时间封口。闲置时引擎会给出
+  `now - idleSeconds` 这个回溯点, `TabMonitor.chromeSegmentEnd()` 复用它,
+  因此**标签页片段与 Chrome 的 app_usage 边界完全对齐**(实测同一条 4s)。
+- `ts` 做上限钳制 `min(ts, now)`, 防止浏览器时钟偏快产生未来时间。
+- 与 Phase 1 一致: 片段 <1 秒直接删行。
+
+**代价**: 事件 `ts` 与 App 收到的时刻之间有几毫秒延迟, 边界可能早于实际;
+这个误差远小于 1 秒的噪声阈值, 接受。
+
+---
+
+## ADR-016: 只统计 http/https, 其余记间隙
+
+**决策**: `DomainNormalizer` 只接受 `http`/`https` 且 host 非空的 URL; 其它一律
+`unsupported-url` 间隙。域名 = host 去掉末尾点、去 `www.`、小写; 完整 host 另存一列。
+
+**理由**: `chrome://extensions`、`chrome-extension://`、`about:blank`、`file://`
+不是"网站", 混进排行会让域名榜出现一堆伪域名; 而它们确实占了 Chrome 的使用时间,
+所以用间隙记账, 保证对账恒等式成立。
+
+---
+
+## ADR-017: 闲置/活动可注入, 且可冻结真实轮询
+
+**背景**: SPEC 要求"Chrome 前台静置 3 分钟验证标签页时长停止增长"。但自动化验收环境
+(CI / 无人工干预的会话)**产生不了真实键鼠输入**, `CGEventSource` 的闲置秒数只会一直
+增长, 无法在短时间内构造"活动 → 闲置"的真实转换; 反过来, 真实轮询读到的是几百秒闲置,
+会立刻把注入的"活动"覆盖掉。
+
+**决策**: 增加三个 `TIMETRACE_TEST_*` 钩子(只在测试时设置):
+
+| 变量 | 作用 |
+| --- | --- |
+| `TIMETRACE_TEST_ACTIVE_AT` | N 秒后调用 `engine.tick(idleSeconds: 0)`, 模拟轮询发现"恢复活动" |
+| `TIMETRACE_TEST_IDLE_AT` | N 秒后调用 `engine.tick(idleSeconds: 阈值)`, 模拟轮询发现"已闲置" |
+| `TIMETRACE_TEST_FREEZE_IDLE` | `1` 时不启动真实的 5 秒闲置 Timer, 由上面两个钩子驱动 |
+
+**关键**: 钩子调用的是 `WorkspaceMonitor` 每 5 秒真正调用的**同一个**
+`engine.tick(idleSeconds:)`, 不是另写一条判定捷径; 因此验证的是真实状态机 + 真实
+`TabMonitor` + 真实库, 只有"闲置秒数的来源"是注入的。
+
+**诚实边界**: 这不等价于真人静置 3 分钟。REPORT 里记为"注入闲置事件验证", 并给出
+人工复核清单。真实 180 秒闲置在 Phase 1 已由真人操作验证过引擎路径。

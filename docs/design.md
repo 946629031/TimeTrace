@@ -1,8 +1,11 @@
-# 时迹 TimeTrace — 设计文档（Phase 1）
+# 时迹 TimeTrace — 设计文档
 
-本文描述实际实现，不是设想。对应代码：`Sources/TimeTraceCore`（逻辑）与 `Sources/TimeTrace`（AppKit/SwiftUI 外壳）。
+本文描述实际实现, 不是设想. 对应代码: `Sources/TimeTraceCore`(逻辑) 与 `Sources/TimeTrace`(AppKit/SwiftUI 外壳).
+Phase 1 是前台应用计时, Phase 2 加入 Chrome 标签页级记录(见 §3.4 与 §4.6).
 
 ## 1. 总体结构
+
+Phase 1 的数据通路:
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
@@ -12,23 +15,53 @@
 │  分布式锁屏通知   ─┼─▶ WorkspaceMonitor ──▶ MonitorEngine ──┼─▶ TimeTraceDatabase
 │  5s 闲置 Timer    ─┘        (事件翻译)        (状态机)      │      (SQLite/WAL)
 │                                                  │          │
-│                                          AppModel（2s 快照）│
+│                                          AppModel(2s 快照)│
 │                                            │        │       │
 │                                      SwiftUI 主窗口  菜单栏  │
 └─────────────────────────────────────────────────────────────┘
 ```
 
+Phase 2 在此基础上加一条**标签页**通路, 判定完全复用上面的引擎, 不另写一套前台/闲置逻辑:
+
+```
+Chrome 扩展 (MV3, TS)
+   │ chrome.runtime.connectNative / postMessage
+   ▼
+TimeTraceNativeHost          Chrome 拉起的 stdio 子进程
+   │ 校验 argv[1] origin → 读 4 字节 LE 长度 + JSON → 转成一行 JSON
+   ▼
+Unix domain socket  ~/Library/Application Support/com.timetrace.TimeTrace/timetrace-tabs.sock
+   │ TabEventServer (accept → 逐行解码 → 切主线程)
+   ▼
+TabMonitor  ──读──▶ MonitorEngine.isRecordingChrome   (前台是 Chrome && 未闲置 && 未暂停 && 未睡眠)
+   │                 MonitorEngine.currentSegmentID   (page_usage.app_usage_id)
+   │                 MonitorEngine.chromeSegmentEnd   (闲置回溯封口点)
+   ▼
+TimeTraceDatabase  page_usage / page_gap
+   │
+   ▼
+AppModel.pageSummary ──▶ MainView 网站排行 + Chrome 明细展开
+```
+
 | 模块 | 职责 | 依赖 |
 | --- | --- | --- |
-| `MonitorEngine` | 前台/闲置/睡眠/暂停状态机，决定何时开/封片段 | 数据库、时钟、日志 |
-| `WorkspaceMonitor` | 订阅 NSWorkspace、锁屏、会话通知；5 秒轮询闲置秒数 | AppKit、CoreGraphics |
-| `TimeTraceDatabase` | 单连接 + 串行队列，schema/读写/封口查询 | libsqlite3 |
+| `MonitorEngine` | 前台/闲置/睡眠/暂停状态机, 决定何时开/封片段 | 数据库、时钟、日志 |
+| `WorkspaceMonitor` | 订阅 NSWorkspace、锁屏、会话通知; 5 秒轮询闲置秒数 | AppKit、CoreGraphics |
+| `TimeTraceDatabase` | 单连接 + 串行队列, schema v1/v2 迁移、读写/封口查询 | libsqlite3 |
 | `UsageStatistics` | 按本地日裁剪、聚合、排序、占比 | Foundation |
-| `AppModel` | UI 快照（2 秒），暂停/翻页操作 | 引擎、数据库、Combine |
-| `MainView` | 今日/历史界面 | SwiftUI |
+| `PageStatistics` | 页面/间隙裁剪、按 domain 聚合、与 Chrome 总时长对账 | Foundation |
+| `TabMonitor` | 标签页状态机; 消费 `TabEvent`; 写 `page_usage`/`page_gap` | 数据库、引擎回调 |
+| `TabEventServer` | 本机 Unix socket 服务端, 逐行收 `TabEvent` | Darwin |
+| `NativeMessaging` | Chrome 长度前缀帧的编解码与长度上限 | Foundation |
+| `ChromeIntegration` | 扩展 ID / host 名 / socket 路径 / Chrome bundle 判定 | Foundation |
+| `DomainNormalizer` | host 归一(小写、去末尾点、去 `www.`)、只收 http/https | Foundation |
+| `AppModel` | UI 快照(2 秒), 暂停/翻页操作 | 引擎、数据库、Combine |
+| `MainView` | 今日/历史界面、网站排行、Chrome 明细展开 | SwiftUI |
 | `MenuBarController` | 菜单栏常驻入口 | AppKit |
 | `MainWindowController` | 主窗口生命周期与激活策略 | AppKit + SwiftUI |
 | `AppDelegate` | 组装、测试钩子、退出清理 | AppKit |
+| `TimeTraceNativeHost` | 独立可执行: origin 校验 + 帧解析 + 转发到 socket | Darwin、TimeTraceCore |
+
 
 ## 2. 线程与并发
 
@@ -36,6 +69,8 @@
 - `TimeTraceDatabase` 内部是串行 `DispatchQueue`；UI 的同步查询很小（单日几十行），不会卡顿。
 - 数据库启用 WAL + `synchronous=NORMAL`：崩溃不损坏库，最坏丢失最后一笔未 checkpoint 的事务；恢复时由心跳封口兜底。
 - 引擎不是线程安全的，不允许从后台线程调用；如需后台化，先加串行队列。
+- `TabEventServer` 的 `accept`/`read` 在后台队列, 解码后再 `DispatchQueue.main.async`
+  交给 `TabMonitor`; 因此 `TabMonitor` 与 `MonitorEngine` 同为**主线程**对象, 不共享状态。
 
 ## 3. 两个状态机
 
@@ -85,6 +120,36 @@
 ```
 
 只要处于暂停/睡眠/锁屏，无论闲置与否都不记录；状态机保证封口只发生一次（`openSegment` 置 nil）。
+
+### 3.4 标签页状态机（Phase 2）
+
+`TabMonitor` 只有"当前开着一条页面片段"或"当前开着一条间隙"两种状态, 二者互斥:
+
+```
+openPage = (db_id, tab, page, startedAt)   ← 正在累加某个 http/https 页面
+openGap  = (db_id, reason, startedAt)      ← 在 Chrome 里但没算到具体页面
+```
+
+| 事件 | 动作 |
+| --- | --- |
+| `tab-activated` / `tab-updated` / `startup` | 页面或 URL 变化 → 用事件 `ts` 封口旧片段 → 若"Chrome 可记录"则开新片 |
+| 同 tab + 同 URL 重复上报 | 只 `UPDATE title`, 不拆片段 |
+| `window-blur` | 封口当前页面; 期间即使 Chrome 仍在前台也不开间隙(算未归类) |
+| `window-focus` | 恢复; 有新事件才开片段 |
+| 引擎上下文变化(`onContextChange`) | 按引擎状态封口(闲置/失焦/暂停/睡眠)或开片段 |
+| 启动 `sealOrphanedSegments` | 按心跳封口上次崩溃留下的未结束页面与间隙 |
+| 正常退出 `shutdown` | 按 now 封口 |
+
+"Chrome 可记录"= `MonitorEngine.isRecordingChrome`(运行中 && 状态 running && 前台是 Chrome).
+`windowFocused` 另有一层: Chrome 有多个窗口时, 失焦的那个窗口不算.
+
+关键的**时间对齐**规则:
+
+- 切标签页: 用事件 `ts` 作为边界, 上一条 `ended_at` = 下一条 `started_at`;
+- 引擎变化(闲置/失焦/暂停/睡眠): 用引擎时间, 闲置时用 `now - idleSeconds` 这个回溯点;
+- `TabMonitor.chromeSegmentEnd` 把引擎刚封口的 Chrome 片段结束时间取回来,
+  保证 **页面片段的结束点与 `app_usage` 完全一致**(实测同一条记录同为 4s).
+
 
 ## 4. 关键时序
 
@@ -146,6 +211,42 @@ setPaused(false) → 累计 pausedSeconds → 若不在闲置/睡眠，则用 pe
 
 `monitor_session.paused_seconds` 在会话结束时写入，可用于 Phase 2 的“实际监控时长”统计。
 
+### 4.6 标签页切换与对账（Phase 2）
+
+实测时序(临时库 + 假 Native Messaging 客户端, 见 REPORT §2):
+
+```
+t  App 启动, 前台=Chrome, 扩展还没上报
+   └─ page_gap 开: no-tab-event
+
+t+2.8  收到 tab-activated example.com（事件 ts）
+   ├─ gap 封口: 3s
+   └─ page_usage 开: example.com
+t+5.8  tab-activated news.ycombinator.com
+   ├─ example.com 封口: 3s
+   └─ news.ycombinator.com 开
+t+7.8  tab-activated developer.mozilla.org
+   ├─ news.ycombinator.com 封口: 2s
+   └─ developer.mozilla.org 开
+t+9.8  window-blur
+   └─ developer.mozilla.org 封口: 2s（之后不再累加）
+t+12.9 App 退出, Chrome 的 app_usage 封口: 13s
+```
+
+对账: `13 = 7(页面) + 3(间隙) + 3(未归类)`, 未归类是失焦后到退出这段.
+
+进入闲置时的行为(注入闲置事件实测):
+
+```
+t+0.0  活动态, Chrome 开片段, 页面开
+t+4.0  闲置: engine.tick(idleSeconds: 3)
+       ├─ engine 在 (now-3) 处封口 Chrome 片段 → 4s
+       └─ TabMonitor 用同一时间封口页面 → 4s（两条记录 ended_at 完全相同）
+t+5.0  闲置期间又来一条 tab-activated
+       └─ isRecordingChrome == false → 不写任何行（实测库里没有新增）
+```
+
+
 ## 5. 数据库
 
 文件：`~/Library/Application Support/com.timetrace.TimeTrace/timetrace.sqlite3`（WAL 模式）
@@ -187,6 +288,53 @@ CREATE TABLE meta (
 时间格式固定为 `yyyy-MM-dd'T'HH:mm:ss.SSS'Z'`（UTC），因此字符串比较等价于时间比较；
 跨日查询仍用 `DateInterval` + 本地日历换算，**不做字符串截断**。
 
+### 5.1 schema v2（Phase 2）
+
+```
+PRAGMA user_version = 2
+```
+
+```sql
+CREATE TABLE page_usage (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  app_usage_id INTEGER REFERENCES app_usage(id),   -- 对应哪条 Chrome 片段
+  url TEXT NOT NULL,
+  title TEXT,
+  domain TEXT NOT NULL,                            -- 去 www、小写, 排行维度
+  host TEXT,                                       -- 完整主机名, 排查用
+  started_at TEXT NOT NULL,
+  ended_at TEXT,
+  duration_seconds INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX idx_page_usage_started ON page_usage(started_at);
+CREATE INDEX idx_page_usage_domain ON page_usage(domain);
+
+CREATE TABLE page_gap (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  app_usage_id INTEGER REFERENCES app_usage(id),
+  started_at TEXT NOT NULL,
+  ended_at TEXT,
+  duration_seconds INTEGER NOT NULL DEFAULT 0,
+  reason TEXT NOT NULL,          -- no-tab-event / unsupported-url / missing-data
+  created_at TEXT NOT NULL
+);
+CREATE INDEX idx_page_gap_started ON page_gap(started_at);
+```
+
+迁移策略: `user_version < 1` 建 v1 表; `< 2` 再建 v2 表; 全程 `CREATE TABLE IF NOT EXISTS`,
+**不动旧表、不删旧数据**。全新库一次到位到 v2, 重复打开不会重复迁移。
+
+对账恒等式(界面直接显示):
+
+```
+Chrome 总时长(app_usage) = 页面时长(page_usage) + 间隙时长(page_gap) + 未归类
+```
+
+未归类的来源: 标签页切换瞬间、<1s 噪声过滤、窗口失焦后事件停止。占比分母用 Chrome 总时长,
+因此"网站占比 + 未归类占比 = 100%"。
+
+
 不提前建 Phase 2 的表；分类、目标、导出等需求出现时再迁移（`PRAGMA user_version` 已预留）。
 
 ## 6. 时长与时钟
@@ -216,16 +364,26 @@ CREATE TABLE meta (
 
 ## 9. 隐私
 
-- 只读取：前台应用身份、系统键鼠闲置秒数。
-- 不读取：按键内容、窗口标题、剪贴板、屏幕内容、网页。
-- 不申请：辅助功能、输入监控、录屏权限。
-- 不联网：工程中无网络请求代码。
-- 数据只写本地 Application Support。
+Phase 1 只读取: 前台应用身份、系统键鼠闲置秒数。
+
+Phase 2 新增(仅限 Chrome 活动标签页, 由用户自己安装的扩展上报):
+
+- 读取: 标签页 URL、页面标题、域名、切换时间。
+- 仍不读取: 页面正文/表单内容、剪贴板、屏幕内容、其它应用的窗口标题、按键内容。
+- 存储: 只存 URL、标题、域名、开始/结束时间、时长; 不存页面快照或正文。
+
+不申请: 辅助功能、输入监控、录屏权限。不联网: 工程中无网络请求代码, 扩展权限只有
+`tabs`/`nativeMessaging`/`storage`, 没有 `history`/`cookies`/`webRequest`。
+
+Chrome 与 App 之间只走本机 Unix domain socket(文件权限 0600), 不监听端口(ADR-012)。
+
 
 ## 10. 错误处理与日志
 
 - 数据库打开失败：弹窗提示并退出，不静默降级。
 - 单条写失败：记 `ERROR` 日志，继续运行，不崩溃。
+- 标签页链路失败**一律降级为"继续记应用时长"**：socket 起不来只记 ERROR 日志;
+  单条事件解码失败跳过; host 连不上 App 时丢弃并限频打 stderr, 不影响 Chrome。
 - 日志：`timetrace.log`，超过 2MB 自动截断；同时写 stderr。
 - 退出路径：
   - 菜单退出 / SIGTERM / SIGINT → `applicationWillTerminate` → 封口、结束会话、checkpoint。
@@ -236,12 +394,22 @@ CREATE TABLE meta (
 | 文件 | 内容 |
 | --- | --- |
 | `Sources/TimeTraceCore/Support.swift` | AppIdentity、记录策略、状态枚举、时钟、时间格式、日志 |
-| `Sources/TimeTraceCore/Database.swift` | SQLite 封装、表结构、读写/封口查询 |
+| `Sources/TimeTraceCore/Database.swift` | SQLite 封装、schema v1/v2 迁移、读写/封口查询 |
 | `Sources/TimeTraceCore/Statistics.swift` | 日界裁剪、按应用聚合、明细行 |
 | `Sources/TimeTraceCore/MonitorEngine.swift` | 两个状态机与片段生命周期 |
+| `Sources/TimeTraceCore/TabEvent.swift` | 标签页事件结构与校验、页面判定、间隙原因 |
+| `Sources/TimeTraceCore/TabMonitor.swift` | 标签页状态机、与引擎状态对齐、崩溃封口 |
+| `Sources/TimeTraceCore/PageUsage.swift` | 页面记录模型、按 domain 聚合、对账 |
+| `Sources/TimeTraceCore/NativeMessaging.swift` | Chrome 长度前缀帧编解码与上限 |
+| `Sources/TimeTraceCore/ChromeIntegration.swift` | 扩展 ID/host 名/socket 路径、域名归一 |
+| `Sources/TimeTraceNativeHost/main.swift` | origin 校验、帧解析、转发到 socket |
+| `Sources/TimeTrace/TabEventServer.swift` | 本机 socket 服务端, 逐行收事件切主线程 |
 | `Sources/TimeTrace/WorkspaceMonitor.swift` | 系统通知与闲置轮询 |
-| `Sources/TimeTrace/AppModel.swift` | UI 快照与操作 |
-| `Sources/TimeTrace/Views/MainView.swift` | 今日/历史界面 |
+| `Sources/TimeTrace/AppModel.swift` | UI 快照(应用汇总 + 页面汇总)与操作 |
+| `Sources/TimeTrace/Views/MainView.swift` | 今日/历史界面、网站排行、Chrome 展开 |
 | `Sources/TimeTrace/MenuBarController.swift` | 菜单栏 |
 | `Sources/TimeTrace/MainWindowController.swift` | 窗口与 activationPolicy |
 | `Sources/TimeTrace/AppDelegate.swift` | 组装、测试钩子、退出 |
+| `chrome-extension/src/background.ts` | MV3 service worker: 事件监听、重连、状态持久化 |
+| `scripts/fake-native-client.mjs` | 假 Native Messaging 客户端(验收用) |
+| `install-host.sh` | 写 Chrome host 清单(幂等, 含 ID 校验) |

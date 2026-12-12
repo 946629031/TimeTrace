@@ -2,6 +2,38 @@
 
 遵循“用户可见变化才记”的原则；内部重构见 git log。
 
+## [0.2.0] — 2026-12-12（Phase 2：Chrome 标签页记录）
+
+### 新增
+
+- Chrome 标签页级记录：URL、标题、域名、开始/结束时间、时长。
+- 时长只在「Chrome 是前台 + 用户不闲置 + 未暂停」时累加；切标签页/切窗口/Chrome 失焦/进入闲置/睡眠立即封口。
+- 今日视图「网站排行」：域名、时长、占比（分母是 Chrome 总时长），并显示每个域名最长的页面标题 Top 5。
+- 明细表里 Chrome 行可展开，查看该时段逐条标签页。
+- 对账显示：`Chrome 总时长 = 网站明细 + 间隙 + 未归类`。
+- 间隙带原因：扩展未上报 / 非网页页面 / 页面信息缺失。
+- 新增安装脚本 `install-host.sh`（幂等）与 Chrome 扩展 `chrome-extension/`。
+
+### 变更
+
+- 数据库 schema 升级到 v2：新增 `page_usage`、`page_gap` 两张表。
+  **老库自动迁移，Phase 1 的历史数据原样保留**（用 `PRAGMA user_version`，只增不改）。
+- 应用版本号 0.1.0 → 0.2.0；`TimeTrace.app` 内新增 `TimeTraceNativeHost` 可执行文件。
+
+### 说明
+
+- 不装扩展也能正常使用，只是没有网站排行：Chrome 的使用会记为「扩展未上报」间隙。
+- 标签页记录依赖 Chrome 扩展，当前只支持 Chrome（含 beta/canary），不支持 Safari/Firefox/Edge。
+- 隐私不变：只存 URL/标题/域名/时间，不读页面正文、不截图、不联网；扩展权限只有
+  `tabs`/`nativeMessaging`/`storage`。
+- 标签页之和通常小于 Chrome 的应用时长，差额分为间隙与未归类，界面上有数字可直接对账。
+
+### 已知限制
+
+- 扩展未安装/被禁用/service worker 被回收期间，只能记「扩展未上报」间隙。
+- `install-host.sh` 写入的 host 路径指向当前项目里的 `TimeTrace.app`，移动目录后要重跑。
+- 多窗口场景下失焦窗口的标签页不累加。
+
 ## [0.1.0] — 2026-12-12（Phase 1）
 
 首个可用版本。

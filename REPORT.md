@@ -1,4 +1,6 @@
-# REPORT — Phase 1 验收报告
+# REPORT — 验收报告（Phase 1 + Phase 2）
+
+Phase 1 章节在下半部之前，Phase 2 章节从「# REPORT — Phase 2 验收报告」开始。
 
 日期：2026-12-12
 验收环境：macOS 14.4.1（23E224）arm64 + Command Line Tools，Apple Swift 5.10，**无 Xcode**。
@@ -87,3 +89,139 @@ xattr -dr com.apple.quarantine TimeTrace.app
 Phase 1 目标达成：可日常运行的本地前台应用计时器，数据可查、可暂停、可崩溃恢复，全程离线。
 建议下一步（详见 ROADMAP.md Phase 2）：偏好设置（闲置阈值/保留天数）→ 7/30 天趋势 →
 导出与数据维护 → 正式图标与开机自启。接手前请先读 `AGENTS.md` 与 `docs/design.md`。
+
+---
+
+# REPORT — Phase 2 验收报告（Chrome 标签页记录）
+
+日期：2026-12-12　环境同上（macOS 14.4.1 arm64 + CLT，无 Xcode）。
+
+## P2-1. 交付物
+
+| 项目 | 状态 |
+| --- | --- |
+| `./build.sh` 产出 `TimeTrace.app`（内含 `TimeTraceNativeHost`） | ✅ 两个可执行都在 `Contents/MacOS/`，ad-hoc 签名 |
+| `./test.sh` | ✅ **46 / 46**（Phase 1 的 24 + 新增 22） |
+| Chrome 扩展（`chrome-extension/`，src + dist + README） | ✅ `tsc` 编译无错，`dist` 与 `src` 同步 |
+| `install-host.sh` | ✅ 幂等（连跑两次清单完全一致） |
+| 假 Native Messaging 客户端 | ✅ `scripts/fake-native-client.mjs`（含 `--bad-origin` / `--fast` / `--single`） |
+| schema v2 迁移 | ✅ 真实旧库升级，旧记录仍在 |
+| 文档更新 | ✅ README / AGENTS / TASKS / ROADMAP / DECISIONS / CHANGELOG / design.md / HANDOFF |
+
+## P2-2. 四项测试的真实结果
+
+### ① `./test.sh` 全绿
+
+```
+总计：46 个用例，通过 46，失败 0
+```
+
+新增 22 项覆盖：固定扩展 ID 与 origin 校验、长度头为 4 字节 LE、编解码往返与边界、
+`TabEvent` JSON 字段与非法输入、域名归一（小写/去末尾点/去 www/只收 http(s)）、
+同页面重复上报不拆段但更新标题、切标签页封口、Chrome 非前台不计时、闲置回溯封口、
+窗口失焦封口、非网页记间隙、扩展未上报记间隙、<1 秒页面不落库、启动按心跳封口、
+`page_usage`/`page_gap` 读写、老库 v1→v2 迁移、全新库直达 v2、按 domain 聚合与占比、
+Chrome 总时长与页面之和的差额可解释、页面记录按本地日界裁剪。
+
+### ② 假客户端端到端（真 socket、真库、真前台判定，2026-12-12 15:09）
+
+命令（Chrome 在前台，临时库 `/tmp/tt-p3.sqlite3`）：
+
+```bash
+node scripts/fake-native-client.mjs \
+  --host ./TimeTrace.app/Contents/MacOS/TimeTraceNativeHost \
+  --socket /tmp/tt-p3.sock
+```
+
+库里结果：
+
+| 表 | 内容 |
+| --- | --- |
+| `page_gap` | `no-tab-event` 15:09:00.078 → 15:09:02.888，3s |
+| `page_usage` | `example.com` 3s → `news.ycombinator.com` 2s → `developer.mozilla.org` 2s（首尾相接，均关联 `app_usage_id=1`） |
+| `app_usage` | `Google Chrome` 15:09:00.076 → 15:09:12.956，13s（reason=quit） |
+
+**对账**：`13(Chrome) = 7(页面) + 3(间隙) + 3(未归类)`。
+未归类 = `window-blur` 之后到退出的 3 秒：Chrome 仍在前台但扩展不再上报，按设计不计间隙、
+显示为未归类（界面文案已写明来源）。
+
+### ③ origin 校验
+
+```bash
+node scripts/fake-native-client.mjs --bad-origin ...
+→ host 退出码 3，stderr：扩展 origin 不匹配：chrome-extension://aaaa…/，退出
+```
+
+### ④ 闲置时标签页停止累加（注入闲置事件，2026-12-12 15:12）
+
+自动化环境**产生不了真实键鼠输入**，用 `TIMETRACE_TEST_ACTIVE_AT/IDLE_AT/FREEZE_IDLE`
+注入 `engine.tick(idleSeconds:)`（与 5 秒真实轮询同一个方法），并冻结真实轮询。
+
+| 时刻 | 事件 | 库内结果 |
+| --- | --- | --- |
+| t+3.0 | 注入“恢复活动” | Chrome 开片段 |
+| t+3.5 | tab-activated example.com | `page_usage` 开 |
+| t+10.0 | 注入“已闲置 3s” | Chrome 封口于 t+7.0（4s）；页面同点封口（4s） |
+| t+11.0 | 闲置期间又来一条 tab-activated | **库里没有新增任何行** |
+
+关键证据：页面与 Chrome 记录的边界**完全相同**（`15:12:46.583 → 15:12:50.583`，4s），
+说明闲置回溯封口点被两条链路共用。
+
+### ⑤ 老库迁移（真实 App 代码，非仅自测）
+
+手工造 v1 库（`PRAGMA user_version=1` + 一条 `LegacyApp` 600s 记录）→ 启动 App →
+
+```
+升级后版本: 2
+旧行仍在: id=1 LegacyApp 600
+新表: page_gap, page_usage（其余三张 v1 表不变）
+```
+
+## P2-3. 未验证清单（诚实声明）
+
+| 项目 | 原因 |
+| --- | --- |
+| **真实 Chrome 加载扩展后的手测** | 需要在 Chrome GUI 里点「加载已解压的扩展程序」，AI 无法代操作。host 清单已装好，扩展 ID 与 origin 已用假客户端验证同一链路。人工步骤见 P2-5。 |
+| 真人静置 3 分钟（默认 180s 阈值）| 自动化会话无法产生“先活动、后静置”的真实输入序列；已用注入 tick 验证同一状态机路径 + Phase 1 真人 183 秒闲置验证过引擎。 |
+| 扩展 service worker 被回收后的补发 | 需真实 Chrome 长时间挂起 sw 才能触发；代码路径为 `restore()` + `startup` 补发，未在真机触发。 |
+| Chrome 多窗口 / beta / canary | 未构造多窗口场景；bundle id 白名单已包含 beta/canary 但未实机验证。 |
+| 扩展断线重连（时迹重启） | 假客户端验证了 host 丢弃与重连逻辑，但扩展侧指数退避未在真实 Chrome 里观察。 |
+
+## P2-4. 已知问题
+
+1. `install-host.sh` 原第 71 行 `$EXTENSION_ID，并启用扩展` 中的全角逗号被 bash 当成变量名一部分，
+   `set -u` 下报 `unbound variable` 并以退出码 1 结束（清单其实已写好，但脚本报失败）。
+   **本次已修**：改用 `${EXTENSION_ID}` 花括号写法。
+2. `install-host.sh` 写进清单的 `path` 指向**当前项目目录里的** `TimeTrace.app`；移动/删除项目后
+   host 会失效，需要重跑脚本。这是开发期取舍，正式分发应改为固定安装路径。
+3. `window-blur` 之后到 Chrome 失焦的这段时间记为「未归类」而不落 `page_gap`：
+   因为 Chrome 仍是前台 APP，写间隙反而会和 `app_usage` 的双重记账打架。界面已注明来源。
+4. 页面片段 <1 秒被删除（快速切标签页噪声），因此明细里偶尔会看到时间上的 1 秒缺口。
+5. 默认窗口高度（980×640）下，左栏「网站排行」下方的「页面 Top」与对账行需要滚动才能看到
+   （截图 `docs/images/ui-sites.png` 里能看到截断位置）。数据都在，只是排版偏挤；
+   Phase 3 建议把对账行固定在左栏底部，或让窗口记住用户尺寸。
+
+## P2-5. 需要人工完成的一步（真实 Chrome 手测清单）
+
+前置：`./build.sh` 已跑过、`./install-host.sh` 已跑过、`TimeTrace.app` 正在运行。
+
+1. Chrome 地址栏输入 `chrome://extensions`
+2. 打开右上角「开发者模式」
+3. 点「加载已解压的扩展程序」，选择 `…/TimeTrace-时迹/chrome-extension`
+4. 确认扩展 ID 为 `dfdhmnbnckefaeeiiphdblpenkmignkj`
+5. 启用扩展 → **Cmd+Q 完全退出 Chrome** → 重新打开
+6. 打开三个不同网站，每个停留 10 秒以上，来回切换
+7. 切到时迹主窗口看「网站排行」：应出现 3 个域名，时长各约 10 秒
+8. 切到别的应用（如 Finder）停留 20 秒，Chrome 的标签页时长不应增长
+9. 查库复核：
+
+```bash
+sqlite3 -header -column ~/Library/Application\ Support/com.timetrace.TimeTrace/timetrace.sqlite3 \
+  "SELECT domain, duration_seconds, substr(started_at,12,12), substr(ended_at,12,12) FROM page_usage ORDER BY started_at DESC LIMIT 10;"
+```
+
+## P2-6. 结论
+
+Phase 2 目标达成：协议、host、socket、状态机、schema 迁移、界面与对账全部打通，
+链路用假客户端在真 socket + 真库里验证过；缺的只有"真人加载扩展"这一 GUI 操作。
+下一步建议：先按 P2-5 让真人跑一遍；再进 Phase 3（偏好设置 → 趋势图 → 导出）。

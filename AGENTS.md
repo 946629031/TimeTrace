@@ -13,9 +13,10 @@
 ## 2. 构建与测试
 
 ```bash
-./build.sh                 # 产出 TimeTrace.app（release）
+./build.sh                 # 产出 TimeTrace.app（release，含 TimeTraceNativeHost）
 CONFIG=debug ./build.sh    # debug 构建
-./test.sh                  # 24 个自测用例（必须全绿）
+./test.sh                  # 46 个自测用例（必须全绿）
+./install-host.sh          # 装 Chrome Native Messaging host 清单（幂等）
 open TimeTrace.app         # 运行
 ```
 
@@ -23,6 +24,8 @@ open TimeTrace.app         # 运行
 - **不要**尝试 `xcodebuild`、`.xcodeproj`、Interface Builder。
 - `swift test` 在本机不可用（CLT 不带 XCTest），别把 CI 写成 `swift test`。
 - 构建时出现的 `xcrun: error: unable to lookup item 'PlatformPath'` 是无害噪音，来自 SwiftPM 探测 XCTest。
+- 若 `swift build` 报 `sandbox-exec: sandbox_apply: Operation not permitted`，是**执行环境**禁了
+  嵌套沙箱，加 `--disable-sandbox` 即可，不是项目问题。
 
 ## 3. 代码规范
 
@@ -35,13 +38,23 @@ open TimeTrace.app         # 运行
   **禁止按秒写业务表。**
 - 资源：新增通知/定时器必须在 stop/deinit 里移除；监听注册要幂等（`started` 标志）。
 - UI 文案用中文，原生控件优先，不做管理后台式设计。
+- 标签页侧（Phase 2）：
+  - `TabMonitor` 也是**主线程**对象。`TabEventServer` 在后台队列收 socket，解码后
+    `DispatchQueue.main.async` 交过去，别在后台线程碰引擎或数据库以外的东西。
+  - 累加条件只能用 `MonitorEngine.isRecordingChrome`，**不要另写一套前台/闲置判断**。
+  - 时间边界：切标签页用事件 `ts`，引擎状态变化用引擎时间（闲置时是 `now - idleSeconds`）。
+    两者必须首尾相接，不允许重叠或留缝。
+  - 非 http/https 页面、扩展未上报 → 写 `page_gap` 而不是 `page_usage`，否则域名排行会脏。
+  - host 与 App 只走本机 Unix domain socket，禁止监听端口、禁止联网。
 
 ## 4. 红线（不可协商）
 
-- 不采集键盘/鼠标内容，不截图，不读取网页/窗口标题。
-- 不联网上传任何数据；无网络代码。
-- 数据库只存 APP 名称、BundleID、时间、时长，以及心跳/会话元信息。
+- 不采集键盘/鼠标内容，不截图，不读**其他应用**的窗口标题，不读页面正文/表单。
+- 不联网上传任何数据；无网络代码，不监听端口。
+- 数据库只存 APP 名称、BundleID、时间、时长，以及心跳/会话元信息；
+  Phase 2 额外存 Chrome 活动标签页的 URL、标题、域名、时间 —— **仅此三项，多一个字段都要先讨论**。
 - 不申请辅助功能/输入监控/录屏权限。
+- Chrome 扩展权限只有 `tabs`/`nativeMessaging`/`storage`；不要加 `history`/`cookies`/`webRequest`。
 
 ## 5. 文档更新规则
 
@@ -60,6 +73,10 @@ open TimeTrace.app         # 运行
 
 ## 7. 验收注意
 
-- “编译通过”不等于完成：必须实际启动、切换应用、查库（见 `REPORT.md` 的 10 项）。
+- “编译通过”不等于完成：必须实际启动、切换应用、查库（见 `REPORT.md` 的 10 项 + Phase 2 章节）。
 - 无法验证的项必须写「未验证」并说明原因，禁止编造结果。
 - 真实合盖睡眠无法自动化测试时，用测试钩子模拟并在报告里注明。
+- 标签页链路验收顺序：`./build.sh` → `./install-host.sh` → App 在运行 → 假客户端灌事件 → 查
+  `page_usage`/`page_gap` → 对账数字能解释。**不要在 App 没运行时测 host，它按设计丢弃事件。**
+- 自动化环境产生不了真实键鼠输入，闲置相关验证用 `TIMETRACE_TEST_ACTIVE_AT/IDLE_AT/FREEZE_IDLE`
+  注入（走同一个 `engine.tick`），并在报告里写明是注入而非真人静置。

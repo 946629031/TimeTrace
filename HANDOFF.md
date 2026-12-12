@@ -1,63 +1,79 @@
 # HANDOFF — 收工记录
 
-更新时间：2026-12-12（Phase 1 收尾）
+更新时间: 2026-12-12 23:15 (Phase 2 收尾)
 
 ## 当前阶段
 
-**Phase 1 已完成并验收**。可构建、可运行、可记录、可统计、可暂停、可崩溃恢复。
-文档齐备，测试全绿。下一步进入 Phase 2（见 ROADMAP.md），不要在这个状态上继续堆功能。
+**Phase 2 (Chrome 标签页记录) 代码与验收完成**, 只剩「真人加载 Chrome 扩展」这一步 GUI 操作。
+Phase 1 (应用时长) 已稳定, 不要回退。
 
 ## 本次完成
 
-- 核心：SQLite 三表 + WAL、前台状态机、闲置/睡眠/锁屏/暂停、心跳封口、统计裁剪。
-- 外壳：SwiftUI 今日/历史界面、菜单栏、关窗常驻、暂停按钮。
-- 自测：24 个用例全绿（`./test.sh`）。
-- 运行时验收：真实应用切换、去重、真实闲置/恢复、SIGKILL 封口、暂停、关窗后台记录。
-- 文档：README、AGENTS、ROADMAP、TASKS、DECISIONS、CHANGELOG、docs/design.md、REPORT.md。
-- 截图：`docs/images/ui-today.png`、`docs/images/ui-history.png`（真实窗口渲染，非设计稿）。
+- 协议层: MV3 扩展 (`chrome-extension/`, TS + 纯 tsc) + `TimeTraceNativeHost` (Chrome 拉起的 stdio 子进程)。
+- 通信: 本机 Unix domain socket (`timetrace-tabs.sock`, 0600, 无端口监听), host 侧断线重连。
+- 主 App: `TabEventServer` + `TabMonitor` 状态机, 累加条件复用 `MonitorEngine.isRecordingChrome`。
+- 数据库: schema v2 (`page_usage` + `page_gap` + 索引), `PRAGMA user_version` 1→2 迁移, 老数据保留。
+- 界面: 今日「网站排行」(域名/时长/占比 + 标题 Top 5)、Chrome 行展开看标签页、对账行。
+- 脚本: `install-host.sh` (幂等, 从 `manifest.key` 反推扩展 ID 做一致性校验)、`scripts/fake-native-client.mjs`。
+- 自测: 24 → **46** 全绿。
+- 文档: README / AGENTS / TASKS / ROADMAP / DECISIONS (ADR-012~017) / CHANGELOG (0.2.0) /
+  docs/design.md (Phase 2 架构与时序) / REPORT (Phase 2 章节) / chrome-extension/README.md。
+
+## 本轮修掉的问题
+
+- `install-host.sh` 第 71 行 `$EXTENSION_ID，` 里的全角逗号被 bash 并入变量名, `set -u` 下报
+  `unbound variable` 并退出码 1。改成 `${EXTENSION_ID}`; 全脚本同类写法一并加花括号。
+- `install-host.sh` 缺可执行位 (100644), `./install-host.sh` 直接 permission denied。已 chmod +x。
+- 新增测试钩子 `TIMETRACE_TEST_ACTIVE_AT` / `TIMETRACE_TEST_IDLE_AT` / `TIMETRACE_TEST_FREEZE_IDLE`
+  (原实现无法在自动化环境构造"活动→闲置"转换)。
 
 ## 未完成 / 已知问题
 
-- 真实合盖睡眠未实测（用注入 `willSleep`/`didWake` 验证同一路径）；建议人工合盖后查库。
-- 默认 180s 闲置阈值未实等，用 10s 阈值验证同一代码路径。
-- VS Code 未安装，用 Cursor 替代验证。
-- 崩溃最多丢一个心跳间隔（15s）；<1s 片段被丢弃；暂停不跨重启；闲置阈值不可在界面调。
-- 菜单栏点击/红点关窗无法脚本化（无辅助功能权限），用钩子覆盖同一代码路径。
+- **真实 Chrome 手测未做**: 需要在 `chrome://extensions` 手动「加载已解压的扩展程序」。
+  host 清单已装到 `~/Library/Application Support/Google/Chrome/NativeMessagingHosts/`, 步骤见 REPORT P2-5。
+- 真人静置 3 分钟(默认 180s)未实等; 已用注入 tick 验证同一状态机路径。
+- 扩展 service worker 回收后的补发、断线重连未在真实 Chrome 中观察。
+- Chrome 多窗口 / beta / canary 未实机验证。
+- host 清单的 `path` 指向当前项目目录里的 `TimeTrace.app`, 移动项目后需重跑 `./install-host.sh`。
 
 ## 最近测试结果
 
 ```
-./test.sh   → 总计：24 个用例，通过 24，失败 0
+./test.sh   → 总计：46 个用例，通过 46，失败 0
 ./build.sh  → ==> 完成：.../TimeTrace.app（ad-hoc codesign 完成）
+              Contents/MacOS/ 下 TimeTrace + TimeTraceNativeHost
 ```
 
-运行时关键证据（临时库 + 日志）：
+本轮运行时证据 (全部是临时库, 不污染真实数据):
 
-- 闲置：Chrome 150s（idle）→ `进入闲置`，真实输入 → `恢复活动` → 新片段 69s。
-- 崩溃：SIGKILL 后重启，未结束行封口到最后心跳（5s），会话 note 写明原因。
-- 暂停：`结束记录：Google Chrome 21s（pause）`，暂停期间启动的应用未落库。
-- 关窗：`activationPolicy=accessory` 后继续记录。
+| 验证 | 结果 |
+| --- | --- |
+| 假客户端端到端 (`/tmp/tt-p3.sqlite3`) | gap 3s + 页面 3/2/2s, Chrome 13s → `13 = 7 + 3 + 3(未归类)` |
+| origin 校验 | 错误 origin → host 退出码 3 |
+| 闲置封口 (`/tmp/tt-p6.sqlite3`) | 页面与 Chrome 边界同为 `46.583→50.583` (4s); 闲置期间再来事件 → 0 新增行 |
+| 老库迁移 (`/tmp/tt-legacy.sqlite3`) | v1→v2, `LegacyApp` 600s 旧行完好, 新表已建 |
+| `install-host.sh` | 连跑两次清单完全一致 (幂等) |
 
 ## 最近 commit
 
-`ae0247d docs: Phase 1 文档、验收报告与真实界面截图`
-（功能提交：`d18e5d6` 快照钩子、`f38fff5` 界面、`e124025` 核心、`5a84b45` 骨架）
+上一轮是占位提交 `739c824 temp: deepseek 额度用完了，现在切换 coding agent`(包含 Phase 2 全部代码)。
+本轮把它拆成了按层的小步提交, 见 `git log --oneline`。
 
 ## 未提交变更
 
-无（收工时工作区干净）。若 `git status` 有改动，先跑 `./test.sh` + `./build.sh` 再决定提交。
+无 (收工时工作区干净)。
 
 ## 下一步具体操作
 
-1. 读 `AGENTS.md` → `docs/design.md` → `DECISIONS.md`。
-2. 人工复核一次真实合盖睡眠：`open TimeTrace.app` → 合盖 1 分钟 → 唤醒 → 查
-   `~/Library/Application Support/com.timetrace.TimeTrace/timetrace.sqlite3` 是否无跨睡眠长片段。
-3. Phase 2 第一件事：偏好设置（闲置阈值/保留天数/是否记录 Finder），同时补对应自测。
-4. 做趋势图时再引入 Swift Charts，避免过早依赖。
+1. **先让真人跑一遍 REPORT P2-5 的 9 步**, 确认 `page_usage` 有行、时长合理、切走不再增长。
+2. 若排行数字与 Chrome 应用时长差距过大, 先看日志里的 `no-tab-event` / `unsupported-url` 间隙占比。
+3. 然后进 Phase 3: 偏好设置(闲置阈值) → 7/30 天趋势(此时引入 Swift Charts) → 导出。
 
 ## 接手提示
 
-- 只改 `Sources/TimeTraceCore` 的逻辑必须同步跑 `./test.sh`。
-- 新增测试钩子请沿用 `TIMETRACE_TEST_*` 前缀，并在 README 表格登记。
-- 验收辅助 `TIMETRACE_SNAPSHOT_PATH` 会真实渲染主窗口到 PNG，正常使用不要设置。
-- 不要引入第三方包，不要用 xcodebuild，不要申请辅助功能/录屏权限。
+- 只改 `Sources/TimeTraceCore` 必须同步跑 `./test.sh`。
+- 标签页相关改动先读 `docs/design.md` §3.4 与 §4.6 (状态机与时间边界), 再读 DECISIONS ADR-012~017。
+- 新增测试钩子沿用 `TIMETRACE_TEST_*` 前缀并登记到 README 表格。
+- 本会话环境的 `swift build` 若报 `sandbox-exec: Operation not permitted`, 加 `--disable-sandbox`;
+  不要为此改 `build.sh`/`test.sh`。
+- 不要引入第三方包, 不要用 xcodebuild, 不要申请辅助功能/录屏权限, 不要监听端口。

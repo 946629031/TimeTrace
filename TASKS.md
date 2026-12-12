@@ -1,8 +1,9 @@
 # TASKS — 时迹
 
-当前阶段：**Phase 1 完成（2026-12-12）**。下一阶段见 ROADMAP.md。
+当前阶段: **Phase 2 (Chrome 标签页记录) 完成**。Phase 1 已于 2026-12-12 完成并验收。
+下一阶段见 ROADMAP.md。
 
-## Phase 1 任务清单
+## Phase 1 任务清单（已完成）
 
 ### 工程与构建
 
@@ -49,13 +50,66 @@
 - [x] 24 个自测用例全绿
 - [x] 运行时验收（真实切换、闲置、崩溃恢复、暂停、关窗）
 
-## Phase 2 待办
+## Phase 2 任务清单（Chrome 标签页，已完成）
+
+### 协议与扩展
+
+- [x] MV3 扩展骨架（`chrome-extension/`，TypeScript + 纯 `tsc`，无打包器）
+- [x] `manifest.json` 加 `key` 固定扩展 ID `dfdhmnbnckefaeeiiphdblpenkmignkj`
+- [x] 事件源：`tabs.onActivated` / `tabs.onUpdated` / `windows.onFocusChanged` / 启动时 `tabs.query`
+- [x] 上报 `type/tabId/windowId/url/title/domain/ts`
+- [x] service worker 挂起后从 `storage.session` 恢复并补发
+- [x] Native Messaging 断线指数退避重连（1s→30s）
+- [x] 权限最小化：`tabs` + `nativeMessaging` + `storage`
+
+### Native Messaging host
+
+- [x] 独立可执行 `TimeTraceNativeHost`（打进入 .app）
+- [x] 校验 `argv[1]` 扩展 origin，不匹配退出码 3
+- [x] Chrome 协议：4 字节 LE 长度 + UTF-8 JSON，含长度上限与截断保护
+- [x] 转发到主 App 的 Unix domain socket（一行一个 JSON），断线自动重连
+- [x] `install-host.sh` 写清单、可重复执行、从 `manifest.key` 反推 ID 做一致性校验
+
+### 主 App 侧
+
+- [x] `TabEventServer`：本机 socket 服务端（0600，无端口监听），逐行解码切主线程
+- [x] `TabMonitor`：标签页状态机，累加条件复用 `MonitorEngine.isRecordingChrome`
+- [x] 切标签页/切窗口/失焦/闲置/暂停/睡眠 → 封口；闲置时用引擎回溯时间对齐
+- [x] 启动时按心跳封口上次崩溃留下的页面与间隙
+- [x] `<1s` 页面片段丢弃
+- [x] `page_gap` 记录“在 Chrome 但没算到页面”的时间，带原因
+
+### 数据库
+
+- [x] schema v2：`page_usage`（含 `host` 列）+ `page_gap` + 三个索引
+- [x] `PRAGMA user_version` 1→2 迁移，只增不改，老数据保留
+- [x] 迁移自测：老库升级后旧记录仍在；全新库直达 v2；重复打开不重复迁移
+
+### 界面
+
+- [x] 今日视图「网站排行」：域名 / 时长 / 占比，按时长降序，Top 10
+- [x] 每个域名下的最长页面标题 Top 5
+- [x] 明细表 Chrome 行可展开查看该时段标签页
+- [x] 对账行：`Chrome = 网站 + 间隙 + 未归类`
+- [x] 空状态文案区分「没有网站明细」与「这一天没有标签页记录」
+
+### 测试与验收
+
+- [x] 自测 22 个新用例（协议编解码、长度异常、origin 校验、去重封口、迁移、按 domain 聚合、对账）→ 合计 46
+- [x] 假 Native Messaging 客户端 `scripts/fake-native-client.mjs` 灌事件验证分段
+- [x] host origin 校验实测（错误 origin → 退出码 3）
+- [x] 闲置时标签页停止累加（注入 tick + 冻结真实轮询，边界与 app_usage 对齐）
+- [ ] **真实 Chrome 手测**：加载 unpacked 扩展 → 切 3 个标签页 → 查库（待用户手动执行，见 HANDOFF）
+
+## Phase 3 待办
 
 - [ ] 偏好设置窗口（闲置阈值、保留天数、是否记录 Finder）
-- [ ] 最近 7/30 天趋势图（Swift Charts）
-- [ ] 周/月汇总与按应用筛选
+- [ ] 最近 7/30 天趋势图（Swift Charts）+ 时段热力图
+- [ ] 周/月汇总与按应用/域名筛选、搜索
 - [ ] CSV / JSON 本地导出
 - [ ] 数据维护（删除某天、清空、备份）
 - [ ] 正式应用图标与关于窗口
 - [ ] 开机自启（SMAppService，默认关闭）
 - [ ] 心跳间隔自适应，降低崩溃丢失上限
+- [ ] 标签页：支持 Safari / Edge（需要各自的扩展与 host）
+- [ ] 标签页：按项目/分类映射（只在本机做规则匹配）
