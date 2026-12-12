@@ -2,7 +2,8 @@
 
 本地优先的 macOS 前台应用时间记录器。Phase 1 记录前台 APP 使用时长、SQLite 本地持久化、今日/历史统计、菜单栏暂停与恢复;
 Phase 2 加入 **Chrome 标签页级记录**(URL/标题/域名/时长)与网站排行;
-Phase 3 继续做「看得懂」: **页面与应用的分类**、**看板页**、**自记页**（自己记几点到几点在做什么）与**设置面板**。
+Phase 3 继续做「看得懂」: **页面与应用的分类**、**看板页**、**自记页**（自己记几点到几点在做什么）、
+**设置面板**，以及**把某天导出给 AI 分析、再把结果导回来存库**。
 
 ![看板页](docs/images/ui-board.png)
 
@@ -103,6 +104,28 @@ Phase 2 的网站排行（真实窗口渲染）：
   - 没有网站数据(没装扩展/当天没开 Chrome)时不分段, 自动退回上下堆叠.
   - 面板里有一张示意图, 不切过去也能看出两种摆法的差别.
 
+### 导出给 AI 分析 / 把结果导回来（Phase 3）
+
+- **导出**（明细工具条「导出」、菜单栏「导出某天数据…」）：把所选日子的记录写成一份
+  `.json`。文件里既有原始数据（应用片段、Chrome 标签页、间隙、自记、已有分类），
+  也有**提示词**：说清每张表是什么、`page_gap` 不等于「没在用电脑」、要求返回什么格式。
+  整份发给 agent 就行；面板里也能只复制提示词。
+- 返回格式是一段一段的 `{"start":"01:00","end":"03:18","label":"…","category":"study","confidence":0.9}`，
+  外加 `summary` 与 `highlights`；时间段必须首尾相接、不重叠。
+- **导入**（明细工具条「导入」、菜单栏「导入分析结果…」）：粘贴 JSON 或选文件，先校验并预览
+  （哪一天、几段、合计多久、四类分布、逐段列表、警告），确认后才写库。
+  支持 `HH:mm` / `HH:mm:ss` / `24:00` / RFC3339，容忍 ```json 围栏与中文分类；
+  时间重叠、超出当天、缺 `day` 一律拒绝，不会把库写成两套账。
+- 分析结果存 `analysis_run`（批次 + 原始 JSON）与 `analysis_interval`（每段），
+  **暂时不在界面显示**——先把数据结构与校验做对，展示留到下一步。
+- 「填入示例」可以先看看标准返回长什么样，不用等 agent。
+
+![导出弹窗](docs/images/ui-export.png)
+
+![导入弹窗](docs/images/ui-import.png)
+
+![导入预览](docs/images/ui-import-preview.png)
+
 ## 环境要求
 
 - macOS **14.0+**（开发与验收机：macOS 14.4.1 arm64）。
@@ -176,7 +199,7 @@ open -a "时迹"   # 时迹要在运行
 ## 测试
 
 ```bash
-./test.sh           # 96 个自测用例（状态机 / 统计 / SQLite / 标签页 / 分类 / 看板 / 自记 / 设置）
+./test.sh           # 106 个自测用例（状态机 / 统计 / SQLite / 标签页 / 分类 / 看板 / 自记 / 设置 / 导出导入）
 ```
 
 > 本机只有 Command Line Tools，**没有 XCTest.framework**，`swift test` 会报 `XCTest not available`。
@@ -202,7 +225,8 @@ open -a "时迹"   # 时迹要在运行
 | `TIMETRACE_SNAPSHOT_PATH` | 启动 2 秒后把真实主窗口渲染成 PNG（验收截图）；**写盘后自动退出** |
 | `TIMETRACE_SNAPSHOT_DAY_OFFSET` | 截图前把界面切到 N 天前（验收历史页） |
 | `TIMETRACE_SNAPSHOT_TAB` | 截图时打开哪一页：`board` / `detail` / `diary` |
-| `TIMETRACE_SNAPSHOT_WINDOW` | 截哪个窗口：缺省主窗口，`settings` 截设置面板 |
+| `TIMETRACE_SNAPSHOT_WINDOW` | 截哪个窗口：缺省主窗口，`settings` 设置面板，`export` / `import` 两个数据弹窗 |
+| `TIMETRACE_EXPORT_PATH` | 无界面导出：启动后把所选日期的数据包写到这个路径并退出（验收用） |
 | `TIMETRACE_RANKING_LAYOUT` | 临时覆盖明细左栏排行形态（`tabs` / `stacked`），**不写偏好** |
 
 示例：
@@ -234,11 +258,14 @@ node scripts/fake-native-client.mjs \
 - 日志：同目录 `timetrace.log`（只含应用切换/状态/错误，不含输入内容）
 - 标签页 socket：同目录 `timetrace-tabs.sock`（权限 0600，只在本机文件系统，不监听端口）
 - 表：`app_usage`、`monitor_session`、`meta`（Phase 1）；`page_usage`、`page_gap`（Phase 2）；
-  `page_category`、`app_category`（Phase 3，页面分类 + 应用分类）；`diary_entry`（Phase 3，自记）
-- schema 版本：`PRAGMA user_version = 5`，每次升级只新增表/列，老数据原样保留，
+  `page_category`、`app_category`（Phase 3，页面分类 + 应用分类）；`diary_entry`（Phase 3，自记）；
+  `analysis_run`、`analysis_interval`（Phase 3，导入的 AI 分析结果，含原始 JSON）
+- schema 版本：`PRAGMA user_version = 6`，每次升级只新增表/列，老数据原样保留，
   `page_usage.url_key` 在启动时幂等回填
 - 时间统一 ISO8601 UTC 存储，展示时转本地时区；跨日查询用本地日界换算，不做字符串截断。
 - 隐私红线：不采集键鼠内容、不截图、不读页面正文、不联网上传。
+  **导出的 JSON 例外地含有 URL 与页面标题**（这是让 AI 分析的必要信息），
+  它是你手动写出的本地文件，发给谁、传到哪由你决定。
 - Chrome 扩展权限只有 `tabs` / `nativeMessaging` / `storage`，没有 `history` / `cookies` / `webRequest`。
 
 ## 目录结构
@@ -259,7 +286,8 @@ scripts/                    验收脚本（假 Native Messaging 客户端）与�
 Tests/                      已移除（CLT 无 XCTest，见 ADR-009）
 docs/design.md              架构、状态机、数据库、时序
 docs/images/                真实界面截图（ui-board 看板 / ui-detail 明细 / ui-sites 网站排行 / ui-diary 自记 /
-                            ui-diary-edit 自记编辑弹窗 / ui-settings 设置 / ui-detail-tabs 左栏分段 / ui-today、ui-history 旧版）
+                            ui-diary-edit 自记编辑弹窗 / ui-settings 设置 / ui-detail-tabs 左栏分段 /
+                            ui-export 导出 / ui-import 导入 / ui-import-preview 导入预览 / ui-today、ui-history 旧版）
 ```
 
 ## 文档
@@ -306,3 +334,7 @@ docs/images/                真实界面截图（ui-board 看板 / ui-detail 明
 - **设置只有一项**（明细左栏排行形态）；闲置阈值仍固定 180 秒，登录时启动、保留天数未做。
 - 看板趋势只有 7 天窗口；分类环图例可悬停联动，但点击图例暂时没有行为。
 - 明细左栏在默认窗口高度下仍需滚动才能看完「页面 Top」与对账行，窗口不记忆尺寸。
+- **导入的分析结果只存不显示**：`analysis_run` / `analysis_interval` 有数据，但看板与明细都没读它；
+  同一天重复导入会多一个批次，界面上还没有「选哪一批」的入口。
+- 导出会按「页面太多」截断（保留占时最久的 400 条、间隙 200 条），并报出省略条数；
+  被省掉的短页面不会进入分析。

@@ -1,11 +1,11 @@
 # HANDOFF — 收工记录
 
-更新时间: 2026-12-13 04:10 (空态说清原因与截图进程自动退出 v0.7.1)
+更新时间: 2026-12-13 04:40 (导出给 AI 分析、导入结果写库 v0.8.0)
 
 ## 当前阶段
 
 **Phase 1 完成** (前台应用计时, 0.1.x); **Phase 2 完成** (Chrome 标签页 + 网站排行 + 对账, 0.2.0);
-**Phase 3 进行中**, 已完成五项:
+**Phase 3 进行中**, 已完成六项:
 
 | 项 | 版本 | 一句话 |
 | --- | --- | --- |
@@ -14,11 +14,18 @@
 | 悬停与地址操作 | 0.5.1 | 行/柱淡底色反馈; 标签页地址复制/打开只放行 http(s) |
 | 自记页 | 0.6.0 ~ 0.6.6 | 独立 `diary_entry` 表、24 小时时间轴、开始/结束按钮、右键改时间、悬停时刻 |
 | 设置面板 | 0.7.0 / 0.7.1 | 独立小窗 + 偏好存 `UserDefaults`; 首个设置项是明细左栏排行形态 |
+| 导出给 AI / 导回分析 | 0.8.0 | 自描述 JSON（含提示词）→ agent 分析 → 校验预览后写入 `analysis_run` |
 
-下一个建议: 设置项补齐 (**闲置阈值可调** → 登录时启动) → 看板 30 天视图/时间线 → CSV 导出。
+下一个建议: **把分析结果显示出来**（看板/明细各接一处）→ 闲置阈值可调 → CSV 导出。
 
-## 最近三轮 (0.6.6 / 0.7.0 / 0.7.1)
+## 最近三轮 (0.7.0 / 0.7.1 / 0.8.0)
 
+- **0.8.0 导出/导入**: 导出自描述 JSON（`prompt` + `expected_output` + 数据），
+  入口是明细工具条「导出 / 导入」与菜单栏两项；导入在 core `AnalysisImportParser` 里
+  剥围栏、认四种时间写法与中文分类、拒绝重叠/越界，界面先预览再写库（ADR-032）。
+  schema v6 新增 `analysis_run`（批次 + raw_json）与 `analysis_interval`；**暂不显示**，
+  也不参与任何统计。页面上限 400、间隙 200，超出在 `totals.omitted_pages` 报数。
+  无界面导出钩子 `TIMETRACE_EXPORT_PATH` 供自动化验收。
 - **0.7.0 设置面板**: 独立小窗 (`SettingsWindowController` + `Views/SettingsView.swift`, 464×424),
   入口是顶部齿轮与菜单栏「设置…」; 偏好存 `UserDefaults` (`TimeTraceCore/SettingsStore.swift`,
   未知值回落默认), 走 `AppSettings` 这个 `ObservableObject` 包装, 改完主窗口立刻重排.
@@ -53,9 +60,19 @@
   `DiaryEditorSheet` 原地 UPDATE (不换 id、不动 created_at); 悬停块内两端显示起止时刻.
 - **分类环悬停 (0.6.5)**: `CategoryRingLayout` 抽到 core, 每段一个 `DonutArc`, `radiusOffset` 进
   `animatableData`; 环心换该类数据, 图例双向联动.
+- **导出给 AI / 导回分析 (0.8.0)**: `AnalysisExportBuilder` 组装自描述包（prompt 由
+  `AnalysisPrompt.text(day:)` 生成）; `AnalysisImportParser` 解析并给 `AnalysisImportPreview`;
+  `Database.insertAnalysisRun` 事务写批次 + 时间段; `ExportSheet` / `ImportSheet` 两个弹窗.
 
 ## 本轮修掉的问题
 
+- **弹窗被内容撑大 (0.8.0)**: 导出/导入弹窗里用了 `maxHeight: .infinity` 与外层 `ScrollView`,
+  结果 sheet 会按「理想尺寸」长到约 1080×944, 而不是设定的 640×580 / 660×600.
+  改为固定高度（提示词框 300、预览列表 340）+ 去掉外层滚动, sheet 才稳定在设定尺寸.
+- **截图进程被 sheet 卡住不退出 (0.8.0)**: 弹窗是模态 sheet, `NSApp.terminate` 可能等 sheet 结束,
+  截图进程写完盘却不退出. 补一个 2.5 秒后 `exit(0)` 的兜底（一次性进程, 用临时库）.
+- **占位文案里的反引号被当 Markdown (0.8.0)**: `Text("...```json...")` 被 SwiftUI 解析成代码样式,
+  占位提示显示成怪符号; 改写文案, 不再用反引号.
 - **截图实例冒充正式应用 (0.7.1)**: 验收截图进程漏杀, 占了 bundle id, 用户 `open -a 时迹` 被接到
   那个「连临时库 + 日期锁在 12 日」的窗口上, 以为历史数据丢了. 三条证据: `lsof -p` 开着 `/tmp` 的库、
   `meta.heartbeat_at` 不更新、日志末行「监控已停止」. 修法是截图进程用完即退 (ADR-031), 不是收紧守卫.
@@ -68,7 +85,13 @@
 
 ## 未完成 / 已知问题
 
-- 应用当前从 `/Applications/时迹.app` 以 **0.7.1** 运行, 真实库 `user_version=5`.
+- 应用当前从 `/Applications/时迹.app` 以 **0.8.0** 运行, 真实库 `user_version=6`
+  (已建出 `analysis_run` / `analysis_interval`, 页面记录 74 条未受影响).
+- **导入的分析结果只存不显示**: 两张新表有数据, 看板/明细都还没读它; 也没有「选哪一批」的入口,
+  同一天重复导入只会并列堆着.
+- **导出会截断**: 页面保留占时最久的 400 条、间隙 200 条, 省略条数只写在 `totals` 里;
+  被省略的短页面进不了分析.
+- `analysis_run.raw_json` 随导入次数线性增长, 目前没有清理入口 (与「数据维护」一起排).
 - **闲置阈值仍固定 180 秒** (仅测试可用 `TIMETRACE_IDLE_SECONDS` 覆盖); 登录时启动、保留天数、
   是否记录 Finder 都还没做. 设置面板目前只有一节.
 - 设置面板没有「恢复默认」按钮; 想复位只能 `defaults delete com.timetrace.TimeTrace detailRankingLayout`.
@@ -84,7 +107,7 @@
 ## 最近测试结果
 
 ```
-./test.sh   → 总计：96 个用例，通过 96，失败 0
+./test.sh   → 总计：106 个用例，通过 106，失败 0
 ./build.sh  → ==> 构建产物：.../TimeTrace.app（ad-hoc codesign 完成）
               ==> 安装到 /Applications/时迹.app
 ```
@@ -100,26 +123,27 @@
 | 空态文案 | 12 日 22:59 那条 94s 的 Chrome 行, 面板写明「在当天最早的标签页记录 (23:25) 之前」 |
 | 截图进程自动退出 | 写盘后 0.5 秒进程结束, 不再占住 bundle id |
 | 正式实例心跳 | `meta.heartbeat_at` 与当前时间同步跳动, `page_usage` 持续新增 (04:08:06 仍在写) |
+| 无界面导出真实一天 | `/tmp/day-export.json` 71KB: 285 段应用 / 51 条页面 / 12 段间隙 / 2 条自记, `day=2026-12-13`, 本地时刻与 `UTC+08:00` 正确 |
+| 导出弹窗截图 | `docs/images/ui-export.png`: 统计行 + 提示词框 + 保存按钮, 无空白, 尺寸稳定 640×580 |
+| 导入弹窗截图 | `docs/images/ui-import.png`(输入态) / `ui-import-preview.png`(预览态, 4 段 + 四类分布) |
+| 真实库迁移 v6 | 重启后 `user_version=6`, 两张新表建出, `page_usage` 74 条完好 |
 
 ## 最近 commit
 
 ```
+7748532 feat(app): 导出某天给 AI 分析, 导入结果写库 v0.8.0
+0cb06ff docs: 交接与进度文档全量对齐到 v0.7.1
 bd803b3 docs(memory): 记录 v0.7.1 残留截图实例冒充正式应用的事故
 f906bce docs: v0.7.1 空态文案与截图进程自动退出
 445b2c0 fix(app): 空态说清原因, 截图进程写盘后自动退出 v0.7.1
-fbc1015 docs(memory): 记录 v0.7.0 设置面板的分层与两个环境坑
 8e89967 docs: v0.7.0 设置面板、ADR-030 与两张截图
 db00efd feat(app): 设置面板与明细左栏排行形态 v0.7.0
 7da6d1a docs(memory): 记录 v0.6.6 短块时长的定位与取舍
-126752d docs: 重拍自记页截图(短块显示时长)
 ca15676 fix(diary): 短块也显示时长, 撑高的块在提示里说明 v0.6.6
 dd28c52 feat(board): 分类环支持悬停, 扇区外移 + 环心换成该类数据 v0.6.5
 f45d7bc feat(diary): 悬停显示起止时刻, 滚动位置改为记录优先 v0.6.4
 c03da9f feat(diary): 右键支持更新到当前时间与修改起止时间 v0.6.3
 b338a58 feat(diary): 开始记录 / 记录结束 按钮, 手工时刻优先于切页默认值 v0.6.2
-2eaf1fc feat(diary): 切进自记页时开始时间取当前时刻 v0.6.1
-d022a89 feat(diary): 自记页与 24 小时时间轴 v0.6.0
-f17f223 feat(brand): 换成玻璃沙漏图标 v0.5.2
 ```
 
 ## 未提交变更
@@ -128,12 +152,13 @@ f17f223 feat(brand): 换成玻璃沙漏图标 v0.5.2
 
 ## 下一步具体操作
 
-1. **闲置阈值可调** (60/180/300/自定义): 引擎侧要允许运行时改 `idleThreshold` 并立即生效
-   (现在只有启动参数), 设置页加一节 + 重启后读回; 预览/保存都写回 `AppSettings` (ADR-030 的套路).
-2. 登录时启动 (`SMAppService.mainApp`, 默认关闭) → 数据保留天数 → 是否记录 Finder.
-3. 看板 30 天视图 / 时间线; 图例行点击接「筛明细」.
-4. 明细左栏「页面 Top」仍需滚动的排版; 窗口记忆尺寸.
-5. CSV / JSON 导出 (本地文件, 不上传); 数据维护 (删某天 / 清空 / 备份).
+1. **把分析结果显示出来**: 看板加一张「AI 分析」卡片（当天最新批次的分段条 + summary），
+   明细里点某段看 label/confidence/note；同一天多批次先默认取最新，之后再加切换。
+   数据都在 `analysis_run` / `analysis_interval`, 直接 `database.analysisRuns(day:)` + `analysisIntervals(runID:)`。
+2. **闲置阈值可调**: 引擎允许运行时改 `idleThreshold` 并立即生效, 设置页加一节 (ADR-030 的套路).
+3. 登录时启动 (`SMAppService.mainApp`) → 数据保留天数 → 是否记录 Finder.
+4. 分析批次清理/raw_json 瘦身（与「数据维护」一起做）; CSV 导出。
+5. 明细「页面 Top」与对账行的排版; 窗口记忆尺寸.
 
 ## 接手提示
 
@@ -143,7 +168,11 @@ f17f223 feat(brand): 换成玻璃沙漏图标 v0.5.2
 - 新增设置项: 枚举 + 读写放 `TimeTraceCore/SettingsStore.swift`, app 层在 `AppSettings` 补属性,
   界面往 `SettingsView` 同一个 `VStack` 追加; 别把偏好塞进数据库或 `AppModel` (ADR-030).
 - 验收设置相关改动不需要真人点鼠标: `TIMETRACE_RANKING_LAYOUT` 覆盖形态,
-  `TIMETRACE_SNAPSHOT_WINDOW=settings` 截设置窗.
+  `TIMETRACE_SNAPSHOT_WINDOW=settings` 截设置窗; 截数据弹窗用 `export` / `import`,
+  无界面导出真实数据用 `TIMETRACE_EXPORT_PATH`.
+- 改导出格式（字段名、时间写法、分类取值）必须同时改 `AnalysisPrompt.text`、解析器与
+  `AnalysisExportPayload.formatVersion`, 否则旧文件会被按新规则读 (ADR-032).
+- 别把导入结果混进 `UsageStatistics` / `CategoryStatistics`: 它是对已有数据的解释, 混进统计会重复计时.
 - 清理截图实例别只看进程名: 中文目录名 `时迹.app` 与项目内 `TimeTrace.app` 只差几个字符,
   用 `lsof -p <pid>` 确认它开的是哪个库 (ADR-031).
 - 本会话环境的 `swift build` 若报 `sandbox-exec: Operation not permitted`, 加 `--disable-sandbox`;

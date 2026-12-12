@@ -2,7 +2,8 @@
 
 本文描述实际实现, 不是设想. 对应代码: `Sources/TimeTraceCore`(逻辑) 与 `Sources/TimeTrace`(AppKit/SwiftUI 外壳).
 Phase 1 是前台应用计时, Phase 2 加入 Chrome 标签页级记录(见 §3.4 与 §4.6),
-Phase 3 加入页面/应用分类、看板页、自记页与设置面板(见 §5.3 / §5.4).
+Phase 3 加入页面/应用分类、看板页、自记页、设置面板, 以及「导出给 AI / 导回分析结果」
+(见 §5.3 / §5.4 / §5.5).
 
 ## 1. 总体结构
 
@@ -56,6 +57,8 @@ AppModel.pageSummary ──▶ MainView 网站排行 + Chrome 明细展开
 | `DiaryStatistics` | 自记布局: 最小高度、按渲染区间分列 | Foundation |
 | `DiaryDraft` / `DiaryDraftPlanner` | 自记草稿与「切页默认 / 开始记录钉住」规则 | Foundation |
 | `CategoryRingLayout` | 分类环扇区几何与命中(缝内归最近段) | Foundation |
+| `AnalysisExportBuilder` | 组装导出包(自带 prompt 与期望格式), 页面/间隙按上限截断 | Foundation |
+| `AnalysisImportParser` | 解析并校验 agent 输出(剥围栏、四种时间写法、重叠/越界拒绝) | Foundation |
 | `TabMonitor` | 标签页状态机; 消费 `TabEvent`; 写 `page_usage`/`page_gap` | 数据库、引擎回调 |
 | `TabEventServer` | 本机 Unix socket 服务端, 逐行收 `TabEvent` | Darwin |
 | `NativeMessaging` | Chrome 长度前缀帧的编解码与长度上限 | Foundation |
@@ -434,6 +437,53 @@ flowchart LR
     H --> I
 ```
 
+### 5.5 schema v6（Phase 3：导入 AI 分析结果）
+
+```
+PRAGMA user_version = 6
+```
+
+```sql
+CREATE TABLE analysis_run (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  day TEXT NOT NULL,              -- 本地日期 yyyy-MM-dd
+  imported_at TEXT NOT NULL,
+  source TEXT NOT NULL,           -- 文件名, 或「粘贴」/「示例」
+  interval_count INTEGER NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  highlights TEXT,                -- JSON 数组字符串, 可空
+  raw_json TEXT NOT NULL          -- 整份原始输出, 便于回溯
+);
+CREATE INDEX idx_analysis_run_day ON analysis_run(day);
+
+CREATE TABLE analysis_interval (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_id INTEGER NOT NULL,        -- 不建外键: 删批次时由代码负责
+  start_at TEXT NOT NULL,
+  end_at TEXT NOT NULL,
+  label TEXT NOT NULL,
+  category TEXT NOT NULL,         -- study | work | entertainment | unknown
+  confidence REAL,                -- 0~1, 可空
+  note TEXT
+);
+CREATE INDEX idx_analysis_interval_run ON analysis_interval(run_id);
+```
+
+导入结果**不参与**任何统计(今日总时长 / 四类分类), 也不进看板与明细:
+它是模型对已有数据的解释, 混进统计会让同一段时间被算两遍(ADR-032)。
+
+```mermaid
+flowchart LR
+    A["某天的记录"] --> B["AnalysisExportBuilder<br/>prompt + expected_output + data"]
+    B --> C[("本地 .json 文件")]
+    C --> D["交给 agent 分析"]
+    D --> E["返回 JSON"]
+    E --> F["AnalysisImportParser<br/>剥围栏 / 时间 / 分类 / 重叠校验"]
+    F -->|有错| G["不写库, 指出第几段"]
+    F -->|通过| H["预览: 段数 / 四类 / 逐段列表"]
+    H -->|用户确认| I[("analysis_run + analysis_interval")]
+```
+
 ## 6. 时长与时钟
 
 - 片段开始：墙钟 `Date` + 单调 `DispatchTime.uptimeNanoseconds`。
@@ -500,6 +550,8 @@ Chrome 与 App 之间只走本机 Unix domain socket(文件权限 0600), 不监�
 | `Sources/TimeTraceCore/CategoryRing.swift` | 分类环扇区几何与命中 |
 | `Sources/TimeTraceCore/DiaryStatistics.swift` | 自记布局(最小高度、重叠分列) |
 | `Sources/TimeTraceCore/DiaryDraft.swift` | 自记草稿与默认/钉住规则 |
+| `Sources/TimeTraceCore/AnalysisExport.swift` | 导出包结构、提示词、JSON 编码与页面上限 |
+| `Sources/TimeTraceCore/AnalysisImport.swift` | 分析结果解析、校验与预览模型 |
 | `Sources/TimeTraceCore/MonitorEngine.swift` | 两个状态机与片段生命周期 |
 | `Sources/TimeTraceCore/TabEvent.swift` | 标签页事件结构与校验、页面判定、间隙原因 |
 | `Sources/TimeTraceCore/TabMonitor.swift` | 标签页状态机、与引擎状态对齐、崩溃封口 |
@@ -515,6 +567,8 @@ Chrome 与 App 之间只走本机 Unix domain socket(文件权限 0600), 不监�
 | `Sources/TimeTrace/Views/BoardView.swift` | 看板: 指标卡、分类环、24 小时柱、7 天趋势 |
 | `Sources/TimeTrace/Views/DiaryView.swift` | 自记表单、24 小时轴、块与列表 |
 | `Sources/TimeTrace/Views/DiaryEditorSheet.swift` | 改开始/结束/内容的弹窗 |
+| `Sources/TimeTrace/Views/ExportSheet.swift` | 导出弹窗: 统计、提示词预览、保存 JSON |
+| `Sources/TimeTrace/Views/ImportSheet.swift` | 导入弹窗: 粘贴/选文件、校验预览、确认写库 |
 | `Sources/TimeTrace/Views/CategoryPalette.swift` | 四类配色(三处共用) |
 | `Sources/TimeTrace/Views/HoverSupport.swift` | 悬停底色与指针管理 |
 | `Sources/TimeTrace/Views/URLButtons.swift` | 地址复制/打开 |

@@ -16,7 +16,7 @@
 ./build.sh                 # 构建 release 并同步装到 /Applications/时迹.app
 CONFIG=debug ./build.sh    # debug 构建
 INSTALL_APP=0 ./build.sh   # 只产项目内 TimeTrace.app，不写 /Applications
-./test.sh                  # 96 个自测用例（必须全绿）
+./test.sh                  # 106 个自测用例（必须全绿）
 ./install-host.sh          # 装 Chrome Native Messaging host 清单（幂等）
 ./scripts/make-icon.sh     # 重新生成 Resources/AppIcon.icns（只在改图标设计时跑）
 open -a "时迹"    # 运行安装副本；open TimeTrace.app 跑项目内副本也行
@@ -36,6 +36,12 @@ open -a "时迹"    # 运行安装副本；open TimeTrace.app 跑项目内副本
   `TimeTraceCore/SettingsStore.swift`（只 import Foundation、带默认值回落），app 层在 `AppSettings`
   补一个 `@Published` 属性并在 `didSet` 里落盘，界面往 `SettingsView` 的同一个 `VStack` 追加一节。
   **不要把偏好塞进数据库或 `AppModel`**：偏好丢了不损失记录，不值得开 schema 迁移。
+- 数据弹窗（`ExportSheet` / `ImportSheet`）用**固定高度**：里面一旦用 `maxHeight: .infinity`
+  或外层 `ScrollView`，sheet 会按理想尺寸长到上千点，而不是设定的 640×580。
+  弹窗由 `AppModel.dataSheet` 路由，菜单栏也能打开它。
+- 导出给 AI 的格式是**契约**（ADR-032）：改字段/时间写法/分类取值必须同时改
+  `AnalysisPrompt.text`、`AnalysisImportParser` 与 `AnalysisExportPayload.formatVersion`。
+  导入结果只存不统计——别把它混进 `UsageStatistics` / `CategoryStatistics`，否则重复计时。
 - app 图标是脚本画的（`scripts/make-app-icon.swift`），`Resources/AppIcon.icns` 已提交；
   构建缺它时会自动重画。图标靠 `CFBundleIconFile` 生效，别改成 `CFBundleIconName`（见 ADR-021）。
 - 截图用 `TIMETRACE_SNAPSHOT_PATH` 的进程**写盘后自动退出**（ADR-031）：它连的是临时库、日期还锁在
