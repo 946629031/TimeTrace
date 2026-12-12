@@ -14,6 +14,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var tabServer: TabEventServer?
     private var windowController: MainWindowController?
     private var menuBar: MenuBarController?
+    private var settings: AppSettings?
+    private var settingsWindow: SettingsWindowController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let logger = FileLogger(fileURL: environment.logURL)
@@ -42,6 +44,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let model = AppModel(engine: engine, database: database)
         self.model = model
 
+        // 偏好（UserDefaults）与设置窗口：主窗口、菜单栏、设置页共用同一份可观察对象，
+        // 在设置里改一项，主窗口立刻跟着重排，不需要重启。
+        let settings = AppSettings(layoutOverride: environment.rankingLayoutOverride)
+        self.settings = settings
+        let settingsWindow = SettingsWindowController(settings: settings)
+        self.settingsWindow = settingsWindow
+
         // Phase 2：标签页事件接收。判定完全复用引擎（Chrome 前台 && 未闲置），
         // 这里只负责把引擎状态接到 TabMonitor。
         let tabMonitor = TabMonitor(database: database, clock: SystemTimeSource(), logger: logger)
@@ -67,13 +76,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             logger?.log("标签页 socket 启动失败（不影响应用计时）：\(error)", tag: "ERROR")
         }
 
-        let windowController = MainWindowController(model: model, logger: logger,
-                                                    initialTab: environment.snapshotTab)
+        let windowController = MainWindowController(model: model,
+                                                    settings: settings,
+                                                    logger: logger,
+                                                    initialTab: environment.snapshotTab,
+                                                    openSettings: { [weak self] in self?.showSettings() })
         self.windowController = windowController
 
         let menuBar = MenuBarController(
             model: model,
             showWindow: { [weak self] in self?.showMainWindow() },
+            showSettings: { [weak self] in self?.showSettings() },
             quit: { NSApp.terminate(nil) }
         )
         self.menuBar = menuBar
@@ -115,10 +128,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windowController?.show()
     }
 
+    private func showSettings() {
+        settingsWindow?.show()
+    }
+
     /// 验收辅助：把真实主窗口内容渲染成 PNG（无录屏权限时用来检查界面）。
     /// 仅当设置了 TIMETRACE_SNAPSHOT_PATH 才执行。
     private func scheduleSnapshotIfNeeded() {
         guard let path = environment.snapshotPath else { return }
+        // 截设置窗时先把它打开：窗口里的 SwiftUI 要跑完一次布局才有非零尺寸。
+        if environment.snapshotWindow == "settings" {
+            settingsWindow?.show()
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, let model = self.model else { return }
@@ -138,10 +159,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func captureSnapshot(to path: String) {
-        guard let window = windowController?.window,
+        let target = environment.snapshotWindow == "settings" ? settingsWindow?.window : windowController?.window
+        guard let window = target,
               let view = window.contentView,
               view.bounds.width > 0 else {
-            logger?.log("界面快照失败：主窗口不可见", tag: "ERROR")
+            logger?.log("界面快照失败：目标窗口不可见", tag: "ERROR")
             return
         }
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {

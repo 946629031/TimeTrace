@@ -6,6 +6,7 @@ import TimeTraceCore
 final class MenuBarController: NSObject, NSMenuDelegate {
     private let model: AppModel
     private let showWindow: () -> Void
+    private let showSettings: () -> Void
     private let quit: () -> Void
     private var refreshTimer: Timer?
 
@@ -15,9 +16,13 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private let stateItem = NSMenuItem(title: "运行中", action: nil, keyEquivalent: "")
     private let toggleItem = NSMenuItem(title: "暂停记录", action: nil, keyEquivalent: "")
 
-    init(model: AppModel, showWindow: @escaping () -> Void, quit: @escaping () -> Void) {
+    init(model: AppModel,
+         showWindow: @escaping () -> Void,
+         showSettings: @escaping () -> Void,
+         quit: @escaping () -> Void) {
         self.model = model
         self.showWindow = showWindow
+        self.showSettings = showSettings
         self.quit = quit
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         super.init()
@@ -54,6 +59,9 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         let openItem = NSMenuItem(title: "打开主窗口", action: #selector(openWindow), keyEquivalent: "o")
         openItem.target = self
 
+        let settingsItem = NSMenuItem(title: "设置…", action: #selector(openSettings), keyEquivalent: "")
+        settingsItem.target = self
+
         let quitItem = NSMenuItem(title: "退出时迹", action: #selector(quitApp), keyEquivalent: "q")
         quitItem.target = self
 
@@ -62,6 +70,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(toggleItem)
         menu.addItem(openItem)
+        menu.addItem(settingsItem)
         menu.addItem(.separator())
         menu.addItem(quitItem)
     }
@@ -83,6 +92,11 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func openWindow() {
         showWindow()
+    }
+
+    @objc private func openSettings() {
+        // 菜单栏处于 accessory 时也能把设置窗口拉出来（showSettings 会把策略切回 regular）。
+        showSettings()
     }
 
     @objc private func quitApp() {

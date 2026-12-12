@@ -15,6 +15,10 @@ struct AppEnvironment {
     let snapshotDayOffset: Int
     /// 快照时默认打开哪一页（board / detail / diary）。正常启动为 nil，走应用默认页。
     let snapshotTab: String?
+    /// 快照时截哪个窗口（main / settings）。正常启动为 nil，截主窗口。
+    let snapshotWindow: String?
+    /// 临时覆盖「明细左栏排行」形态（tabs / stacked），只作用于本次进程，不写偏好。
+    let rankingLayoutOverride: DetailRankingLayout?
 
     /// 仅测试/验收使用的定时事件，正常启动全部为 nil。
     /// 触发的是与界面按钮、系统通知完全相同的 engine 方法。
@@ -78,7 +82,9 @@ struct AppEnvironment {
             testHooks: hooks,
             snapshotPath: env["TIMETRACE_SNAPSHOT_PATH"],
             snapshotDayOffset: Int(env["TIMETRACE_SNAPSHOT_DAY_OFFSET"] ?? "") ?? 0,
-            snapshotTab: env["TIMETRACE_SNAPSHOT_TAB"]
+            snapshotTab: env["TIMETRACE_SNAPSHOT_TAB"],
+            snapshotWindow: env["TIMETRACE_SNAPSHOT_WINDOW"],
+            rankingLayoutOverride: env["TIMETRACE_RANKING_LAYOUT"].flatMap(DetailRankingLayout.init(rawValue:))
         )
     }
 

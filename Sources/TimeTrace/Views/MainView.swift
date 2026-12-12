@@ -3,12 +3,22 @@ import TimeTraceCore
 
 struct MainView: View {
     @ObservedObject var model: AppModel
+    @ObservedObject var settings: AppSettings
     @State private var selectedSegmentID: Int64?
     @State private var tab: MainTab
+    /// 左栏处于「分段切换」形态时，当前看的是哪一个排行。只活在本页，不落盘。
+    @State private var rankingTab: RankingTab = .apps
+
+    private let openSettings: () -> Void
 
     /// `initialTab` 只给验收快照用（TIMETRACE_SNAPSHOT_TAB），正常启动传 nil 走看板。
-    init(model: AppModel, initialTab: String? = nil) {
+    init(model: AppModel,
+         settings: AppSettings,
+         initialTab: String? = nil,
+         openSettings: @escaping () -> Void = {}) {
         self.model = model
+        self.settings = settings
+        self.openSettings = openSettings
         _tab = State(initialValue: MainTab(rawValue: initialTab ?? "") ?? .board)
     }
 
@@ -25,6 +35,20 @@ struct MainView: View {
             case .board: return "看板"
             case .detail: return "明细"
             case .diary: return "自记"
+            }
+        }
+    }
+
+    /// 左栏分段切换形态下的两个排行。只在 `DetailRankingLayout.tabs` 时出现。
+    enum RankingTab: String, CaseIterable, Identifiable {
+        case apps
+        case sites
+
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .apps: return "应用"
+            case .sites: return "网站"
             }
         }
     }
@@ -97,6 +121,15 @@ struct MainView: View {
             .buttonStyle(.borderedProminent)
             .tint(model.isPaused ? .accentColor : .orange)
             .help(model.isPaused ? "恢复记录前台应用使用时长" : "暂停记录，所有计时立即停止")
+
+            Button(action: openSettings) {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 14, weight: .medium))
+                    .frame(width: 24, height: 22)
+            }
+            .buttonStyle(.borderless)
+            .pointerOnHover()
+            .help("设置")
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
@@ -199,11 +232,24 @@ struct MainView: View {
 
             Divider()
 
+            if usesRankingTabs {
+                rankingTabs
+            }
+
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    appsSection
-                    if hasSiteData {
-                        siteSection
+                    if usesRankingTabs {
+                        // 分段形态只放选中的那一个排行：标题就写在分段控件上，正文里不再重复。
+                        if rankingTab == .apps {
+                            appsSection(showsTitle: false)
+                        } else {
+                            siteSection(showsTitle: false)
+                        }
+                    } else {
+                        appsSection(showsTitle: true)
+                        if hasSiteData {
+                            siteSection(showsTitle: true)
+                        }
                     }
                 }
                 .padding(.bottom, 12)
@@ -211,6 +257,23 @@ struct MainView: View {
         }
         .padding(20)
         .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    /// 分段形态只在「有网站数据」时启用：没有 Chrome 明细时多一个空页签只是噪音，
+    /// 此时退回上下堆叠（反正只有「按应用」一节）。
+    private var usesRankingTabs: Bool {
+        settings.detailRankingLayout == .tabs && hasSiteData
+    }
+
+    private var rankingTabs: some View {
+        Picker("", selection: $rankingTab) {
+            ForEach(RankingTab.allCases) { item in
+                Text(item.title).tag(item)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .help("左栏一次只看一个排行；想上下一起看，可在设置里换成「上下堆叠」")
     }
 
     private var hasSiteData: Bool {
@@ -269,10 +332,14 @@ struct MainView: View {
         }
     }
 
-    private var appsSection: some View {
+    /// `showsTitle` 为 false 时不画「按应用」小标题：分段控件已经写着「应用」，
+    /// 再顶一行同样的字只是重复。
+    private func appsSection(showsTitle: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("按应用")
-                .font(.headline)
+            if showsTitle {
+                Text("按应用")
+                    .font(.headline)
+            }
 
             if model.summary.apps.isEmpty {
                 VStack(spacing: 8) {
@@ -295,11 +362,13 @@ struct MainView: View {
 
     // MARK: 网站排行（Phase 2）
 
-    private var siteSection: some View {
+    private func siteSection(showsTitle: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text("网站排行")
-                    .font(.headline)
+                if showsTitle {
+                    Text("网站排行")
+                        .font(.headline)
+                }
                 Spacer()
                 Text("占 Chrome 时长")
                     .font(.caption2)
@@ -336,8 +405,11 @@ struct MainView: View {
     }
 
     /// 页面时长按分类拆开：四个数加起来等于页面总时长（不含间隙与未归类）。
+    /// 用两列网格而不是一行四个：左栏只有 320pt 宽，分段形态下再挤就换行了。
     private var categoryBreakdown: some View {
-        HStack(spacing: 10) {
+        LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading),
+                            GridItem(.flexible(), alignment: .leading)],
+                  alignment: .leading, spacing: 3) {
             ForEach(PageCategory.allCases, id: \.self) { category in
                 HStack(spacing: 3) {
                     Circle()
@@ -348,9 +420,9 @@ struct MainView: View {
                     Text(DurationFormat.human(model.pageSummary.seconds(in: category)))
                         .monospacedDigit()
                         .foregroundStyle(.primary)
+                    Spacer(minLength: 0)
                 }
             }
-            Spacer(minLength: 0)
         }
         .font(.caption2)
         .padding(.top, 1)
