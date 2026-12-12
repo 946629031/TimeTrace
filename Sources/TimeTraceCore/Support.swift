@@ -171,9 +171,11 @@ public final class FileLogger: @unchecked Sendable {
            let size = attrs[.size] as? UInt64, size > maxBytes {
             try? Data().write(to: fileURL)
         }
-        guard let handle = try? FileHandle(forWritingTo: fileURL) else { return nil }
-        handle.seekToEndOfFile()
-        self.handle = handle
+        // 用 O_APPEND 打开：多个进程（正常实例 + 单实例守卫判定退出的那一瞬间）
+        // 同时追加写也不会互相覆盖半行；FileHandle(forWritingTo:) 会按各自偏移写，出现乱码。
+        let fd = open(fileURL.path, O_WRONLY | O_APPEND | O_CREAT, 0o644)
+        guard fd >= 0 else { return nil }
+        self.handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     }
 
     public func log(_ message: String, tag: String = "INFO") {
