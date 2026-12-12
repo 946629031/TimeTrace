@@ -7,7 +7,7 @@ CONFIG="${CONFIG:-release}"
 APP_NAME="TimeTrace"
 BUNDLE_ID="com.timetrace.TimeTrace"
 APP_DIR="$PWD/$APP_NAME.app"
-VERSION="0.4.0"
+VERSION="0.4.1"
 
 export MACOSX_DEPLOYMENT_TARGET=14.0
 
@@ -25,6 +25,12 @@ fi
 if [ ! -x "$HOST_BIN" ]; then
   echo "error: 找不到 Native Messaging host $HOST_BIN" >&2
   exit 1
+fi
+
+# 图标产物已提交；万一被删掉或换了机器没带过来，就地重新画一份。
+if [ ! -f "Resources/AppIcon.icns" ]; then
+  echo "==> 缺少 Resources/AppIcon.icns，按 scripts/make-app-icon.swift 重新生成"
+  ./scripts/make-icon.sh
 fi
 
 echo "==> 组装 $APP_NAME.app"
@@ -72,9 +78,12 @@ cat > "$APP_DIR/Contents/Info.plist" <<PLIST
 </plist>
 PLIST
 
+# 没有 CFBundleIconFile 时系统只能显示空白占位图标（启动台/聚焦/程序坞都是）。
 if [ -f "Resources/AppIcon.icns" ]; then
   cp "Resources/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
   /usr/libexec/PlistBuddy -c "Add :CFBundleIconFile string AppIcon" "$APP_DIR/Contents/Info.plist" >/dev/null
+else
+  echo "warning: 缺 Resources/AppIcon.icns，图标会显示成空白占位" >&2
 fi
 
 # 聚焦/启动台/程序坞读的是本地化后的显示名。没有 .lproj 时 Spotlight 会退回文件名
