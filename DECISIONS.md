@@ -334,3 +334,33 @@ socket 文件需要在启动时 `unlink` 后重建(已实现)。
 - URL 级需要人为每个 URL 打一次标, 比域名级多; 跟踪参数已抹掉, 量级压到一半左右。
 - 分类是「视图层标签」: `page_usage` 的原始 URL/时长一字不改, 规则改了只需改 `page_category`,
   历史数据自动跟着变。
+
+---
+
+## ADR-019: 构建产物默认装到 /Applications, 并加单实例守卫
+
+**背景**: 应用只存在于项目目录 (`~/Documents/code/TimeTrace-时迹/TimeTrace.app`),
+启动台、聚焦、「应用程序」列表里都搜不到, 用户想自己打开时找不到入口。
+
+**决策**:
+
+- `./build.sh` 仍然先在项目根目录组装 `TimeTrace.app` (自测与验收脚本按路径直接调用它),
+  随后调用 `install-app.sh` 把同一份 bundle **同步到 `/Applications/TimeTrace.app`**。
+  `INSTALL_APP=0 ./build.sh` 可跳过安装 (CI/纯自测)。
+- `install-app.sh` 用「同级临时目录 + `mv` 换位」而不是原地覆盖, 避免替换到一半留下半个 bundle;
+  换完调 `lsregister -f` 让启动台/聚焦立刻认到新副本, 并用 `lsregister -u` 注销项目内副本,
+  避免应用列表里出现两个同名「时迹」。
+- `install-host.sh` 写 Native Messaging 清单时**优先指向 `/Applications` 里的 host**:
+  重建会 `rm -rf` 项目里的 `.app`, 若清单指向项目目录, 那个窗口期 Chrome 拉起 host 会失败。
+- 两份副本同 bundle id、同数据库、同 socket, 因此 `main.swift` 增加**单实例守卫**:
+  发现同 bundle id 的其它实例就激活它并退出。带 `TIMETRACE_TEST_MODE` / `TIMETRACE_DB_PATH` /
+  `TIMETRACE_SOCKET_PATH` / `TIMETRACE_SNAPSHOT_PATH` 的自动化运行放行, 否则截图与验收全部跑不起来。
+- `FileLogger` 改用 `open(O_APPEND)` 追加写, 而不是 `FileHandle(forWritingTo:)` + `seekToEnd`.
+  守卫退出的那个进程也会写一行日志, 两个 FileHandle 按各自偏移写会覆盖出半行乱码。
+
+**代价**:
+
+- 构建多了一步 `/Applications` 写入, 目标目录只对 admin 组可写, 换非管理员账号会失败 (脚本不静默跳过)。
+- 项目里仍留一份构建产物: 聚焦搜索可能同时命中两份, 但点哪个都落到同一个实例/同一份数据。
+- 守卫判定要在 `NSApplication` 启动前完成, 所以「激活已有窗口」用的是 `NSRunningApplication.activate(from:)`
+  (macOS 14 起 `activate(options:)` 已废弃), 需要 deployment target 14.0 保持不变。

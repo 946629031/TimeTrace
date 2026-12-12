@@ -1,11 +1,12 @@
 # HANDOFF — 收工记录
 
-更新时间: 2026-12-13 00:30 (页面分类 v0.3.0)
+更新时间: 2026-12-13 00:50 (装进应用程序列表 v0.3.1)
 
 ## 当前阶段
 
-**Phase 2 (Chrome 标签页记录) 已真实跑通**; **Phase 3 第一项「页面分类」已实现并验收 (v0.3.0)**。
-下一个建议: 偏好设置窗口 → 左栏排版修复 → 7/30 天趋势图。
+**Phase 2 (Chrome 标签页记录) 已真实跑通**; **Phase 3 第一项「页面分类」已实现并验收 (v0.3.0)**;
+**v0.3.1 解决「App 在应用列表里找不到」**。下一个建议: 偏好设置窗口 (含"登录时启动") → 左栏排版修复 →
+7/30 天趋势图。
 
 ## 本次完成
 
@@ -28,6 +29,13 @@
   网站排行域名标签 + 四类时长一行 + 页面 Top/Chrome 明细右键手改 (`source=user` 优先);
   打标契约 `docs/classify.md`; **App 不联网、不做自动分类**.
 - 真实库迁移已验证: v2 → v3, 18 条页面记录 `url_key` 全回填, 5 条被归一.
+- 分发入口 (v0.3.1, ADR-019): `build.sh` 组装完自动调 `install-app.sh` 同步到
+  `/Applications/TimeTrace.app` (同级临时目录 + `mv` 换位, 再 `lsregister -f` 刷新, 并 `lsregister -u` 注销
+  项目内副本), 启动台/聚焦能搜到「时迹」; `INSTALL_APP=0 ./build.sh` 只构建.
+- 单实例守卫 (`main.swift`): 同 bundle id 已有实例 → 激活它并退出; 带 `TIMETRACE_TEST_MODE` /
+  `DB_PATH` / `SOCKET_PATH` / `SNAPSHOT_PATH` 的自动化运行放行.
+- `install-host.sh` 的 host 路径优先取 `/Applications` 副本, 避免重建时 `rm -rf` 造成的 host 空档.
+- `FileLogger` 改 `open(O_APPEND)` 追加写; 新增自测「多实例交替写行不互相覆盖」(第 54 项).
 
 ## 本轮修掉的问题
 
@@ -36,6 +44,8 @@
 - `install-host.sh` 缺可执行位 (100644), `./install-host.sh` 直接 permission denied。已 chmod +x。
 - 新增测试钩子 `TIMETRACE_TEST_ACTIVE_AT` / `TIMETRACE_TEST_IDLE_AT` / `TIMETRACE_TEST_FREEZE_IDLE`
   (原实现无法在自动化环境构造"活动→闲置"转换)。
+- `install-app.sh` 里 `$RUNNING_PID，` 同样的全角逗号吞变量问题 (第二次运行时才触发), 改 `${RUNNING_PID}`。
+- 日志偶发半行乱码: 守卫退出进程与原实例各自持 FileHandle 按偏移写同一文件; 已改 O_APPEND. 
 
 ## 未完成 / 已知问题
 
@@ -45,15 +55,15 @@
 - 真人静置 3 分钟(默认 180s)未实等; 已用注入 tick 验证同一状态机路径。
 - 扩展 service worker 回收后的补发未在真实 Chrome 中观察。
 - Chrome 多窗口 / beta / canary 未实机验证。
-- host 清单的 `path` 指向当前项目目录里的 `TimeTrace.app`, 移动项目后需重跑 `./install-host.sh`。
+- 聚焦搜索可能同时命中 `/Applications` 与项目内两份 `TimeTrace.app`; 启动台里只有一个, 点哪个都落到同一实例。
 - 重启后正在运行的实例已换成新构建; 旧实例 (含新明细排序前的代码) 已用 SIGTERM normal 退出。
 
 ## 最近测试结果
 
 ```
-./test.sh   → 总计：53 个用例，通过 53，失败 0
-./build.sh  → ==> 完成：.../TimeTrace.app（ad-hoc codesign 完成）
-              Contents/MacOS/ 下 TimeTrace + TimeTraceNativeHost
+./test.sh   → 总计：54 个用例，通过 54，失败 0
+./build.sh  → ==> 构建产物：.../TimeTrace.app（ad-hoc codesign 完成）
+              ==> 安装到 /Applications/TimeTrace.app
 ```
 
 本轮运行时证据 (全部是临时库, 不污染真实数据):
@@ -67,6 +77,8 @@
 | `install-host.sh` | 连跑两次清单完全一致 (幂等) |
 | 真实 Chrome 手测 (真实库) | 10 段页面 + 5 段间隙, `303 = 154 + 67 + 82`; 未归类全部来自扩展上线前 |
 | 重启后 host 重连 | host 进程未退出, 重连到新实例的同一 socket (lsof 可见已连接 fd) |
+| 安装副本可被系统识别 | `/Applications/TimeTrace.app` codesign=adhoc, `lsappinfo` 报 `LSBundlePath=/Applications/TimeTrace.app`, 版本 0.3.1 |
+| 单实例守卫 | 运行中直启安装副本 → 打印 `[SINGLE] 已有实例在运行（pid=82801）…退出`, 进程数仍为 1 |
 
 ## 最近 commit
 
@@ -86,13 +98,16 @@ a3ba57f feat(core): 标签页事件协议、schema v2 与页面记录模型
 
 ## 未提交变更
 
-无 (收工时工作区干净)。
+v0.3.1 全部改动未提交: `build.sh` / `install-app.sh`(新) / `install-host.sh` / `Sources/TimeTrace/main.swift` /
+`Sources/TimeTraceCore/Support.swift` / `Sources/TimeTraceSelfTest/SupportTests.swift`(新) /
+`Sources/TimeTraceSelfTest/main.swift` / README / AGENTS / CHANGELOG / DECISIONS / HANDOFF。
 
 ## 下一步具体操作
 
 1. **先让真人跑一遍 REPORT P2-5 的 9 步**, 确认 `page_usage` 有行、时长合理、切走不再增长。
 2. 若排行数字与 Chrome 应用时长差距过大, 先看日志里的 `no-tab-event` / `unsupported-url` 间隙占比。
-3. 然后进 Phase 3: 偏好设置(闲置阈值) → 7/30 天趋势(此时引入 Swift Charts) → 导出。
+3. 然后进 Phase 3: 偏好设置(闲置阈值 + 登录时启动) → 左栏排版(默认窗口高度下「页面 Top」与对账行要滚动)
+   → 7/30 天趋势(此时引入 Swift Charts) → CSV/JSON 导出。
 
 ## 接手提示
 

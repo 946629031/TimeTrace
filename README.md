@@ -56,16 +56,26 @@ Phase 2 的网站排行（真实窗口渲染）：
 ./build.sh          # 等价于 make
 ```
 
-产物：项目根目录的 `TimeTrace.app`（ad-hoc 签名）。部署目标固定在 14.0。
+产物：项目根目录的 `TimeTrace.app`（ad-hoc 签名），并自动同步一份到 `/Applications/TimeTrace.app`
+（部署目标固定在 14.0）。装在 `/Applications` 的那份才会出现在**启动台**、**聚焦（Cmd+Space 搜「时迹」）**
+和「应用程序」列表里；项目里的那份留给自测脚本按路径调用。
+
+```bash
+INSTALL_APP=0 ./build.sh     # 只产构建产物，不装到 /Applications（CI/自测用）
+./install-app.sh            # 单独把现有构建产物同步到 /Applications（幂等）
+```
 
 ## 运行
 
 ```bash
-open TimeTrace.app
+open -a "时迹 TimeTrace"     # 从 /Applications 启动（推荐）
+open TimeTrace.app          # 或直接跑项目里的构建产物
 ```
 
-- 本机构建产物没有 quarantine 属性，通常直接可运行。
-- 如果 App 是从网络/压缩包拷来的，被 Gatekeeper 拦下时执行：
+- 启动台里点「时迹」、聚焦里搜「时迹」都能启动；也可以从菜单栏图标进入主窗口。
+- 两份副本共用同一个 bundle id、数据库与 socket，所以有**单实例守卫**：第二个实例会激活已有窗口后退出，
+  不会双写数据（见 DECISIONS.md ADR-014）。
+- 本机构建产物没有 quarantine 属性，通常直接可运行；若被 Gatekeeper 拦下：
 
 ```bash
 xattr -dr com.apple.quarantine TimeTrace.app
@@ -81,9 +91,9 @@ Phase 2 的标签页记录需要一次性手动安装 Chrome 扩展。**不装�
 Chrome 的使用会全部算作「扩展未上报」间隙。
 
 ```bash
-./build.sh            # 产出 TimeTrace.app（内含 TimeTraceNativeHost）
+./build.sh            # 产出 TimeTrace.app（内含 TimeTraceNativeHost），并装到 /Applications
 ./install-host.sh     # 写 Chrome 的 Native Messaging host 清单（可重复执行）
-open TimeTrace.app    # 时迹要在运行
+open -a "时迹 TimeTrace"   # 时迹要在运行
 ```
 
 然后：
@@ -97,7 +107,8 @@ open TimeTrace.app    # 时迹要在运行
 细节与排错见 [chrome-extension/README.md](chrome-extension/README.md)。
 
 > 改了扩展源码要 `npm --prefix chrome-extension run build`，Chrome 读的是 `dist/background.js`。
-> `install-host.sh` 写进清单的 `path` 指向**当前项目里的** `TimeTrace.app`，所以移动或删除项目目录后要重跑一次。
+> `install-host.sh` 写进清单的 `path` **优先指向 `/Applications/TimeTrace.app` 里的 host**（没有安装副本时
+> 退回项目里的 `TimeTrace.app`）。这样重建项目不会出现 host 二进制的空档，也不用因为移动项目目录而重跑。
 
 ## 测试
 
@@ -168,7 +179,8 @@ node scripts/fake-native-client.mjs \
 
 ```
 Package.swift               SPM 工程定义（core 库 + app + native host + 自测执行器）
-build.sh / Makefile         构建并组装 TimeTrace.app（含 TimeTraceNativeHost）
+build.sh / Makefile         构建并组装 TimeTrace.app（含 TimeTraceNativeHost），默认同步到 /Applications
+install-app.sh              把项目里的构建产物装到 /Applications（幂等，供启动台/聚焦索引）
 test.sh                     运行自测
 install-host.sh             写 Chrome Native Messaging host 清单（幂等）
 Sources/TimeTraceCore/      无 UI 的核心：SQLite/schema 迁移、两个状态机、页面统计、事件协议
@@ -210,5 +222,5 @@ docs/images/                真实界面截图
 - 扩展没装、被禁用、service worker 被回收期间，Chrome 的时间只能记成「扩展未上报」间隙。
 - Chrome 使用多窗口时，失焦窗口的标签页不累加；重新聚焦后从当下重新开片段。
 - 标签页边界取自浏览器事件时间戳，与 App 收到时刻有几毫秒差；远小于 1 秒噪声阈值。
-- `install-host.sh` 写入的 host 路径指向当前项目里的 `TimeTrace.app`，移动目录后需重跑。
+- `install-host.sh` 写入的 host 路径优先指向 `/Applications/TimeTrace.app`（未安装时退回项目内副本）。
 - 未安装的扩展不影响应用计时；这是刻意的降级设计。

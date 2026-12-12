@@ -100,11 +100,13 @@
 - [x] 假 Native Messaging 客户端 `scripts/fake-native-client.mjs` 灌事件验证分段
 - [x] host origin 校验实测（错误 origin → 退出码 3）
 - [x] 闲置时标签页停止累加（注入 tick + 冻结真实轮询，边界与 app_usage 对齐）
-- [ ] **真实 Chrome 手测**：加载 unpacked 扩展 → 切 3 个标签页 → 查库（待用户手动执行，见 HANDOFF）
+- [x] **真实 Chrome 手测**：加载 unpacked 扩展 → 切 3 个标签页 → 查库（2026-12-13 00:0x 完成，`303 = 154 + 67 + 82`，见 REPORT P2-5.1）
 
 ## Phase 3 待办
 
-- [ ] 偏好设置窗口（闲置阈值、保留天数、是否记录 Finder）
+- [x] **装进应用程序列表（v0.3.1，ADR-019）**：`build.sh` 自动同步到 `/Applications/TimeTrace.app`，
+      启动台/聚焦可搜到；`install-app.sh` 幂等，`INSTALL_APP=0` 可跳过；单实例守卫防止两份副本双写。
+- [ ] 偏好设置窗口（闲置阈值、登录时启动、保留天数、是否记录 Finder）
 - [ ] 最近 7/30 天趋势图（Swift Charts）+ 时段热力图
 - [ ] 周/月汇总与按应用/域名筛选、搜索
 - [ ] CSV / JSON 本地导出
