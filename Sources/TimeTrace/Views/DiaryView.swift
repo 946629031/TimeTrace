@@ -8,9 +8,8 @@ import TimeTraceCore
 struct DiaryView: View {
     @ObservedObject var model: AppModel
 
-    @State private var startTime: Date = Date()
-    @State private var endTime: Date = Date()
-    @State private var labelText: String = ""
+    /// 开始 / 结束时间与内容都存在 `model.diaryDraft` 里，不用 `@State`：
+    /// 切到别的页签会把整个视图销毁，`@State` 留不住「已经开始记录了」这件事。
     @State private var errorText: String?
 
     /// 时间轴刻度：每小时 46pt，24 小时一屏放不下，靠滚动。
@@ -35,14 +34,13 @@ struct DiaryView: View {
                 .frame(height: 190)
         }
         .onAppear {
-            // 每次切进这一页都把开始时间重置为「切过来的这一刻」。
-            // 切过来通常就是想记刚做完的一段事, 默认停在 09:00 或接着上一条的
-            // 结束都不如「现在」贴手; 想看别的日子靠顶部日期翻, 那时按历史规则播种。
-            seedTimes()
+            // 每次切进这一页重新播种：没手工记过的开始时间 = 切过来的这一刻；
+            // 点过「开始记录」的那一段则原样保留（见 DiaryDraft.startPinned）。
+            seedDraft()
         }
         .onChange(of: model.selectedDate) { _, _ in
             errorText = nil
-            seedTimes()
+            seedDraft()
         }
     }
 
@@ -59,14 +57,24 @@ struct DiaryView: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                timeField(title: "开始时间", value: $startTime)
-                timeField(title: "结束时间", value: $endTime)
+                timeField(title: "开始时间",
+                          value: startBinding,
+                          isMarked: model.diaryDraft.startPinned,
+                          actionTitle: "开始记录",
+                          actionHelp: startHelp,
+                          action: markStart)
+                timeField(title: "结束时间",
+                          value: endBinding,
+                          isMarked: model.diaryDraft.endPinned,
+                          actionTitle: "记录结束",
+                          actionHelp: endHelp,
+                          action: markEnd)
 
                 VStack(alignment: .leading, spacing: 4) {
                     Text("事件内容")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    TextField("学习 / 休息 / 看抖音", text: $labelText)
+                    TextField("学习 / 休息 / 看抖音", text: labelBinding)
                         .textFieldStyle(.roundedBorder)
                         .onSubmit { add() }
                 }
@@ -89,7 +97,7 @@ struct DiaryView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            if !labelText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            if !model.diaryDraft.label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                let preview = durationPreview {
                 Text(preview)
                     .font(.caption)
@@ -106,72 +114,166 @@ struct DiaryView: View {
         .padding(18)
     }
 
-    private func timeField(title: String, value: Binding<Date>) -> some View {
+    /// 一个时间输入框 + 右侧的「此刻」按钮。
+    ///
+    /// 按钮只做一件事：把点击那一刻填进对应的时间框，并把这一端标记成「用户说了算」，
+    /// 之后切页签再回来不会又被「现在」盖掉。图标从时钟变成对勾，表示这一端已经落了笔。
+    private func timeField(title: String,
+                           value: Binding<Date>,
+                           isMarked: Bool,
+                           actionTitle: String,
+                           actionHelp: String,
+                           action: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Text(title)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            DatePicker("", selection: value, displayedComponents: .hourAndMinute)
-                .labelsHidden()
-                .datePickerStyle(.field)
-                .frame(width: 124)
+            HStack(spacing: 6) {
+                DatePicker("", selection: value, displayedComponents: .hourAndMinute)
+                    .labelsHidden()
+                    .datePickerStyle(.field)
+                    .frame(width: 100)
+
+                Button(action: action) {
+                    HStack(spacing: 4) {
+                        Image(systemName: isMarked ? "checkmark.circle.fill" : "clock")
+                            .font(.system(size: 10, weight: .semibold))
+                        Text(actionTitle)
+                    }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .tint(isMarked ? Color.accentColor : Color(nsColor: .secondaryLabelColor))
+                .help(actionHelp)
+
+                Spacer(minLength: 0)
+            }
         }
+    }
+
+    // MARK: - 时间框的读写
+
+    private var startBinding: Binding<Date> {
+        Binding(get: { model.diaryDraft.start ?? Date() },
+                set: { model.diaryDraft.start = $0
+                       model.diaryDraft.startPinned = true })
+    }
+
+    private var endBinding: Binding<Date> {
+        Binding(get: { model.diaryDraft.end ?? Date() },
+                set: { model.diaryDraft.end = $0
+                       model.diaryDraft.endPinned = true })
+    }
+
+    private var labelBinding: Binding<String> {
+        Binding(get: { model.diaryDraft.label },
+                set: { model.diaryDraft.label = $0 })
+    }
+
+    private var startHelp: String {
+        guard let start = model.diaryDraft.start, model.diaryDraft.startPinned else {
+            return "把此刻填进开始时间"
+        }
+        return "开始时间已记为 \(DiaryTimeFormat.hhmm(start))；再点一次更新为此刻"
+    }
+
+    private var endHelp: String {
+        guard let end = model.diaryDraft.end, model.diaryDraft.endPinned else {
+            return "把此刻填进结束时间"
+        }
+        return "结束时间已记为 \(DiaryTimeFormat.hhmm(end))；再点一次更新为此刻"
     }
 
     /// 「开始 / 结束」只是时刻，日期取当前选中的那天。
     private func combine(_ time: Date) -> Date {
         let calendar = Calendar.current
-        let parts = calendar.dateComponents([.hour, .minute], from: time)
-        return calendar.date(bySettingHour: parts.hour ?? 0,
-                             minute: parts.minute ?? 0,
-                             second: 0,
-                             of: model.selectedDate) ?? model.selectedDate
+        let timeParts = calendar.dateComponents([.hour, .minute, .second], from: time)
+        let dayParts = calendar.dateComponents([.year, .month, .day], from: model.selectedDate)
+        var parts = DateComponents()
+        parts.year = dayParts.year
+        parts.month = dayParts.month
+        parts.day = dayParts.day
+        parts.hour = timeParts.hour
+        parts.minute = timeParts.minute
+        parts.second = timeParts.second
+        return calendar.date(from: parts) ?? model.selectedDate
     }
 
     private var durationPreview: String? {
-        let start = combine(startTime), end = combine(endTime)
+        let start = combine(currentStart), end = combine(currentEnd)
         let seconds = Int(end.timeIntervalSince(start))
         guard seconds > 0 else { return nil }
         return "合计 \(DurationFormat.human(seconds))"
     }
 
-    /// 播种「开始 / 结束」两个输入框。
-    ///
-    /// 看的是今天: 开始 = 此刻（切到本页的时间）, 结束顺延一小时。
-    /// 看的是别的日子: 接在这一天最后一条之后, 没记录就停在 09:00。
-    private func seedTimes() {
-        let calendar = Calendar.current
-        let day = model.selectedDate
-        let now = Date()
+    private var currentStart: Date { model.diaryDraft.start ?? Date() }
+    private var currentEnd: Date { model.diaryDraft.end ?? Date() }
 
-        if calendar.isDate(now, inSameDayAs: day) {
-            startTime = now
-        } else if let last = model.diaryEntries.last,
-                  calendar.isDate(last.endAt, inSameDayAs: day) {
-            startTime = last.endAt
-        } else {
-            startTime = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day) ?? day
+    /// 选中那天最后一分钟：顺延一小时不要越过它，否则「结束早于开始」会被当成输错。
+    private var dayLastMinute: Date {
+        DiaryDraftPlanner.dayLastMinute(of: model.selectedDate, calendar: .current)
+    }
+
+    /// 时间输入只到分钟，按钮点下来的时刻也抹到这个粒度。
+    private func minutePrecision(_ date: Date = Date()) -> Date {
+        DiaryDraftPlanner.minutePrecision(date)
+    }
+
+    /// 播种草稿。规则全在 `DiaryDraftPlanner`（core，可测），这里只负责把上下文递进去。
+    private func seedDraft() {
+        model.diaryDraft = DiaryDraftPlanner.seed(
+            draft: model.diaryDraft,
+            day: model.selectedDate,
+            now: Date(),
+            lastEntryEnd: model.diaryEntries.last?.endAt,
+            calendar: .current
+        )
+    }
+
+    /// 「开始记录」：把此刻写进开始时间，并钉住它。
+    private func markStart() {
+        model.diaryDraft = DiaryDraftPlanner.markStart(
+            draft: model.diaryDraft,
+            now: Date(),
+            day: model.selectedDate,
+            calendar: .current
+        )
+        errorText = nil
+    }
+
+    /// 「记录结束」：把此刻写进结束时间，并钉住它。
+    private func markEnd() {
+        let now = minutePrecision()
+        guard now > combine(currentStart) else {
+            errorText = "结束时间要晚于开始时间：先点「开始记录」，或把开始时间调早一点。"
+            return
         }
-
-        // 顺延一小时, 但不要越过当天最后一分钟, 否则「结束早于开始」会被当成输错
-        let lastMinute = calendar.date(bySettingHour: 23, minute: 59, second: 0, of: day) ?? day
-        endTime = min(startTime.addingTimeInterval(3600), lastMinute)
+        var draft = model.diaryDraft
+        draft.end = now
+        draft.endPinned = true
+        model.diaryDraft = draft
+        errorText = nil
     }
 
     private func add() {
-        let start = combine(startTime)
-        let end = combine(endTime)
-        if let message = model.addDiaryEntry(start: start, end: end, label: labelText) {
+        let start = combine(currentStart)
+        let end = combine(currentEnd)
+        if let message = model.addDiaryEntry(start: start, end: end,
+                                             label: model.diaryDraft.label) {
             errorText = message
             return
         }
         errorText = nil
-        labelText = ""
-        // 接着上一段往下记：下一段的开始就是这次的结束
-        startTime = end
-        let lastMinute = Calendar.current.date(bySettingHour: 23, minute: 59, second: 0,
-                                               of: model.selectedDate) ?? end
-        endTime = min(end.addingTimeInterval(3600), lastMinute)
+
+        // 接着上一段往下记：下一段的开始就是这次的结束，两端都回到「未钉住」状态，
+        // 下次切页时再回到「此刻」。
+        var draft = model.diaryDraft
+        draft.label = ""
+        draft.start = end
+        draft.startPinned = false
+        draft.end = min(end.addingTimeInterval(3600), dayLastMinute)
+        draft.endPinned = false
+        model.diaryDraft = draft
     }
 
     // MARK: - 右栏：时间轴
@@ -222,7 +324,7 @@ struct DiaryView: View {
     /// 用户想看到的是「我刚记的这段会画在哪」, 不是白天最早的那一条。
     private var scrollAnchorID: String {
         let dayStart = UsageStatistics.dayRange(containing: model.selectedDate).start
-        let hour = Int(startTime.timeIntervalSince(dayStart) / 3600)
+        let hour = Int(currentStart.timeIntervalSince(dayStart) / 3600)
         return "hour-\(max(0, hour - 1))"
     }
 
@@ -286,7 +388,7 @@ struct DiaryView: View {
                 .foregroundStyle(.tertiary)
         }
         .padding(.leading, leftGutter + 8)
-        .padding(.top, yPosition(for: startTime) + 12)
+        .padding(.top, yPosition(for: currentStart) + 12)
     }
 
     private func yPosition(for date: Date) -> CGFloat {
@@ -441,9 +543,20 @@ private struct DiaryEntryRow: View {
     }
 
     private var timeRange: String {
+        "\(DiaryTimeFormat.hhmm(entry.startAt)) – \(DiaryTimeFormat.hhmm(entry.endAt))"
+    }
+}
+
+/// 时间统一只显示到分钟，页面上多处共用一份 formatter。
+private enum DiaryTimeFormat {
+    private static let formatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm"
         formatter.timeZone = .current
-        return "\(formatter.string(from: entry.startAt)) – \(formatter.string(from: entry.endAt))"
+        return formatter
+    }()
+
+    static func hhmm(_ date: Date) -> String {
+        formatter.string(from: date)
     }
 }

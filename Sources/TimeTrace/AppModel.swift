@@ -15,6 +15,13 @@ final class AppModel: ObservableObject {
     @Published private(set) var boardWeek: [BoardDayBucket] = []
     @Published private(set) var diaryEntries: [DiaryEntryRecord] = []
     @Published private(set) var diaryBlocks: [DiaryBlock] = []
+
+    /// 自记页的录入草稿。
+    ///
+    /// 切到看板/明细会把 `DiaryView` 整个销毁重建，`@State` 一样都留不住。
+    /// 用户点过「开始记录」之后再切页回来，不能把这个时刻又改成「现在」，
+    /// 所以草稿和「是否手工记过」这两个信息必须放在 model 里。
+    @Published var diaryDraft = DiaryDraft()
     @Published private(set) var todaySeconds: Int = 0
     @Published private(set) var status: MonitorStatus = .running
     @Published private(set) var currentAppName: String?

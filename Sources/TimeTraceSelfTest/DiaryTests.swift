@@ -112,4 +112,108 @@ func runDiaryTests(_ t: TestHarness) {
         t.equal(blocks.map(\.id), [3, 7])
         t.equal(blocks.map(\.column), [0, 1], "完全重叠必然分两列")
     }
+
+    // MARK: 草稿播种（开始记录 / 记录结束）
+
+    func seed(_ draft: DiaryDraft, now: Date, lastEnd: Date? = nil) -> DiaryDraft {
+        DiaryDraftPlanner.seed(draft: draft,
+                               day: date(12, 0, 0),
+                               now: now,
+                               lastEntryEnd: lastEnd,
+                               calendar: calendar)
+    }
+
+    t.test("草稿: 没点过开始记录时, 今天默认就是此刻") {
+        let draft = seed(DiaryDraft(), now: date(12, 14, 31))
+        t.equal(draft.start, date(12, 14, 31))
+        t.equal(draft.startPinned, false)
+        t.equal(draft.end, date(12, 15, 31), "结束顺延一小时")
+        t.equal(draft.endPinned, false)
+    }
+
+    t.test("草稿: 点过开始记录后, 重新播种不会把时刻改成现在") {
+        // 02:29 点了开始记录, 03:10 切走再切回来
+        var pinned = seed(DiaryDraft(), now: date(12, 2, 29))
+        pinned = DiaryDraftPlanner.markStart(draft: pinned, now: date(12, 2, 29),
+                                             day: date(12, 0, 0), calendar: calendar)
+        let reseeded = seed(pinned, now: date(12, 3, 10))
+        t.equal(reseeded.start, date(12, 2, 29), "开始时间以「开始记录」为准")
+        t.equal(reseeded.startPinned, true, "钉住状态要跨页存活")
+    }
+
+    t.test("草稿: 开始记录会抹掉秒, 只保留到分钟") {
+        let now = date(12, 2, 29).addingTimeInterval(47)
+        let draft = DiaryDraftPlanner.markStart(draft: DiaryDraft(), now: now,
+                                                day: date(12, 0, 0), calendar: calendar)
+        t.equal(draft.start, date(12, 2, 29), "02:29:47 记成 02:29, 和输入框显示一致")
+        t.equal(draft.end, date(12, 3, 29), "结束仍在开始之后一小时")
+    }
+
+    t.test("草稿: 点过记录结束, 重新播种保留结束时刻") {
+        let draft = DiaryDraft(start: date(12, 2, 29), end: date(12, 3, 10),
+                               startPinned: true, endPinned: true)
+        let reseeded = seed(draft, now: date(12, 5, 0))
+        t.equal(reseeded.end, date(12, 3, 10), "结束时间也要跨页存活")
+        t.equal(reseeded.endPinned, true)
+    }
+
+    t.test("草稿: 结束时刻早于开始时刻时不保留, 重新顺延一小时") {
+        let draft = DiaryDraft(start: date(12, 10, 0), end: date(12, 9, 0),
+                               startPinned: true, endPinned: true)
+        let reseeded = seed(draft, now: date(12, 10, 5))
+        t.equal(reseeded.end, date(12, 11, 0), "旧的结束无效, 回到开始 + 1 小时")
+        t.equal(reseeded.endPinned, false)
+    }
+
+    t.test("草稿: 先记结束再记开始, 结束仍晚于新开始就保留") {
+        var draft = DiaryDraft(start: date(12, 2, 0), end: date(12, 3, 20),
+                               startPinned: true, endPinned: true)
+        draft = DiaryDraftPlanner.markStart(draft: draft, now: date(12, 2, 40),
+                                            day: date(12, 0, 0), calendar: calendar)
+        t.equal(draft.start, date(12, 2, 40))
+        t.equal(draft.end, date(12, 3, 20), "只是修正开始时刻, 不该吞掉已记的结束")
+    }
+
+    t.test("草稿: 新的开始晚于旧结束, 旧结束作废重给一小时") {
+        let draft = DiaryDraft(start: date(12, 2, 0), end: date(12, 3, 0),
+                               startPinned: true, endPinned: true)
+        let marked = DiaryDraftPlanner.markStart(draft: draft, now: date(12, 3, 30),
+                                                 day: date(12, 0, 0), calendar: calendar)
+        t.equal(marked.start, date(12, 3, 30))
+        t.equal(marked.end, date(12, 4, 30))
+        t.equal(marked.endPinned, false)
+    }
+
+    t.test("草稿: 顺延一小时不越过 23:59") {
+        let draft = seed(DiaryDraft(), now: date(12, 23, 40))
+        t.equal(draft.start, date(12, 23, 40))
+        t.equal(draft.end, date(12, 23, 59), "跨零点会被判成结束早于开始")
+    }
+
+    t.test("草稿: 看别的日子时, 开始时间接在当天最后一条之后") {
+        let draft = DiaryDraftPlanner.seed(draft: DiaryDraft(),
+                                           day: date(11, 0, 0),
+                                           now: date(12, 14, 0),
+                                           lastEntryEnd: date(11, 18, 30),
+                                           calendar: calendar)
+        t.equal(draft.start, date(11, 18, 30), "不是此刻, 也不是 09:00")
+        t.equal(draft.end, date(11, 19, 30))
+    }
+
+    t.test("草稿: 看别的日子且当天没记录时停在 09:00") {
+        let draft = DiaryDraftPlanner.seed(draft: DiaryDraft(),
+                                           day: date(10, 0, 0),
+                                           now: date(12, 14, 0),
+                                           lastEntryEnd: date(11, 18, 30),
+                                           calendar: calendar)
+        t.equal(draft.start, date(10, 9, 0), "别的日子的记录不接续过来")
+    }
+
+    t.test("草稿: 钉住的是昨天, 今天切回来仍用此刻") {
+        let draft = DiaryDraft(start: date(11, 8, 0), end: date(11, 9, 0),
+                               startPinned: true, endPinned: true)
+        let reseeded = seed(draft, now: date(12, 14, 0))
+        t.equal(reseeded.start, date(12, 14, 0), "跨日的钉住值不作数")
+        t.equal(reseeded.startPinned, false)
+    }
 }
