@@ -7,6 +7,7 @@ import TimeTraceCore
 @MainActor
 final class AppModel: ObservableObject {
     @Published private(set) var summary: UsageSummary = .empty
+    @Published private(set) var pageSummary: PageUsageSummary = .empty
     @Published private(set) var todaySeconds: Int = 0
     @Published private(set) var status: MonitorStatus = .running
     @Published private(set) var currentAppName: String?
@@ -95,6 +96,18 @@ final class AppModel: ObservableObject {
             let records = try database.records(overlapping: range)
             summary = UsageStatistics.summary(records: records, range: range, now: now)
 
+            let pages = try database.pages(overlapping: range)
+            let gaps = try database.gaps(overlapping: range)
+            let chromeRecords = records.filter { record in
+                guard let bundleID = record.bundleID else { return false }
+                return ChromeIntegration.bundleIDs.contains(bundleID)
+            }
+            pageSummary = PageStatistics.summary(pages: pages,
+                                                 gaps: gaps,
+                                                 chromeRecords: chromeRecords,
+                                                 range: range,
+                                                 now: now)
+
             let todayRange = UsageStatistics.dayRange(containing: now)
             let todayRecords = try database.records(overlapping: todayRange)
             todaySeconds = UsageStatistics.summary(records: todayRecords, range: todayRange, now: now).totalSeconds
@@ -107,5 +120,21 @@ final class AppModel: ObservableObject {
         isPaused = engine.isPaused
         liveSeconds = engine.liveSeconds
         currentAppName = engine.currentApp?.name
+    }
+
+    // MARK: - 页面明细
+
+    /// 某条 app_usage 片段覆盖时间内的标签页记录（用于 Chrome 行展开）。
+    func pages(overlapping segment: UsageSegmentRow) -> [PageUsageRow] {
+        let end = segment.endedAt ?? Date()
+        return pageSummary.pages.filter { page in
+            let pageEnd = page.endedAt ?? Date()
+            return page.startedAt < end && pageEnd > segment.startedAt
+        }
+    }
+
+    static func isChromeRow(_ row: UsageSegmentRow) -> Bool {
+        guard let bundleID = row.bundleID else { return false }
+        return ChromeIntegration.bundleIDs.contains(bundleID)
     }
 }

@@ -10,6 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var engine: MonitorEngine?
     private var model: AppModel?
     private var monitor: WorkspaceMonitor?
+    private var tabMonitor: TabMonitor?
+    private var tabServer: TabEventServer?
     private var windowController: MainWindowController?
     private var menuBar: MenuBarController?
 
@@ -40,6 +42,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let model = AppModel(engine: engine, database: database)
         self.model = model
 
+        // Phase 2：标签页事件接收。判定完全复用引擎（Chrome 前台 && 未闲置），
+        // 这里只负责把引擎状态接到 TabMonitor。
+        let tabMonitor = TabMonitor(database: database, clock: SystemTimeSource(), logger: logger)
+        tabMonitor.isChromeForeground = { [weak engine] in engine?.isRecordingChrome ?? false }
+        tabMonitor.currentAppUsageID = { [weak engine] in engine?.currentSegmentID }
+        tabMonitor.chromeSegmentEnd = { [weak engine] in
+            guard let last = engine?.lastClosedSegment, ChromeIntegration.isChrome(last.app) else { return nil }
+            return last.endedAt
+        }
+        engine.onContextChange = { [weak tabMonitor] in tabMonitor?.contextDidChange() }
+        self.tabMonitor = tabMonitor
+
+        // 先封口上次崩溃留下的页面片段（用旧心跳），再让引擎 bootstrap 更新心跳。
+        tabMonitor.sealOrphanedSegments(now: Date())
+
+        let tabServer = TabEventServer(socketPath: environment.socketPath,
+                                       onEvent: { [weak tabMonitor] event in tabMonitor?.handle(event) },
+                                       logger: logger)
+        self.tabServer = tabServer
+        do {
+            try tabServer.start()
+        } catch {
+            logger?.log("标签页 socket 启动失败（不影响应用计时）：\(error)", tag: "ERROR")
+        }
+
         let windowController = MainWindowController(model: model, logger: logger)
         self.windowController = windowController
 
@@ -66,6 +93,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         logger?.log("应用即将退出")
+        tabMonitor?.shutdown()
+        tabServer?.stop()
         monitor?.stop()
         engine?.shutdown()
         database?.checkpoint()
@@ -184,6 +213,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     guard let self else { return }
                     self.logger?.log("测试钩子：模拟 didWake")
                     self.engine?.endSleep()
+                    self.model?.refresh()
+                }
+            }
+        }
+
+        // 闲置轮询注入：走的是 WorkspaceMonitor 每 5 秒真正调用的 engine.tick(idleSeconds:)。
+        // 本机自动化环境无法产生真实键鼠输入，用这两个钩子确定性地驱动“活动 ↔ 闲置”。
+        if let delay = hooks.activeAt {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.logger?.log("测试钩子：模拟闲置轮询发现恢复活动")
+                    self.engine?.tick(idleSeconds: 0)
+                    self.model?.refresh()
+                }
+            }
+        }
+
+        if let delay = hooks.idleAt {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, let engine = self.engine else { return }
+                    self.logger?.log("测试钩子：模拟闲置轮询发现已闲置（\(Int(engine.idleThreshold))s）")
+                    engine.tick(idleSeconds: engine.idleThreshold)
                     self.model?.refresh()
                 }
             }

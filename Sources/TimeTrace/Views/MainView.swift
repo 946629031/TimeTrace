@@ -3,6 +3,7 @@ import TimeTraceCore
 
 struct MainView: View {
     @ObservedObject var model: AppModel
+    @State private var selectedSegmentID: Int64?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -12,12 +13,12 @@ struct MainView: View {
             Divider()
             HStack(spacing: 0) {
                 summaryColumn
-                    .frame(width: 330)
+                    .frame(width: 360)
                 Divider()
                 detailColumn
             }
         }
-        .frame(minWidth: 800, minHeight: 580)
+        .frame(minWidth: 860, minHeight: 580)
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
@@ -154,6 +155,28 @@ struct MainView: View {
 
             Divider()
 
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    appsSection
+                    if hasSiteData {
+                        siteSection
+                    }
+                }
+                .padding(.bottom, 12)
+            }
+        }
+        .padding(20)
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private var hasSiteData: Bool {
+        !model.pageSummary.domains.isEmpty
+            || !model.pageSummary.pages.isEmpty
+            || model.pageSummary.chromeSeconds > 0
+    }
+
+    private var appsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
             Text("按应用")
                 .font(.headline)
 
@@ -169,18 +192,122 @@ struct MainView: View {
                 .frame(maxWidth: .infinity)
                 .padding(.top, 24)
             } else {
-                ScrollView {
-                    VStack(spacing: 12) {
-                        ForEach(model.summary.apps) { app in
-                            appRow(app)
-                        }
-                    }
-                    .padding(.bottom, 12)
+                ForEach(model.summary.apps) { app in
+                    appRow(app)
                 }
             }
         }
-        .padding(20)
-        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    // MARK: 网站排行（Phase 2）
+
+    private var siteSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("网站排行")
+                    .font(.headline)
+                Spacer()
+                Text("占 Chrome 时长")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+
+            if model.pageSummary.domains.isEmpty {
+                Text(model.pageSummary.chromeSeconds > 0
+                     ? "没有网站明细（扩展未上报或只访问了非网页页面）"
+                     : "这一天还没有标签页记录")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 6)
+            } else {
+                ForEach(model.pageSummary.domains.prefix(10)) { site in
+                    siteRow(site)
+                }
+            }
+
+            if !model.pageSummary.topPages.isEmpty {
+                Divider()
+                    .padding(.vertical, 2)
+                Text("页面 Top")
+                    .font(.subheadline.weight(.medium))
+                ForEach(model.pageSummary.topPages) { page in
+                    pageRow(page)
+                }
+            }
+
+            reconciliationText
+        }
+    }
+
+    private func siteRow(_ site: SiteUsageSummary) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text(site.domain)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 8)
+                Text(DurationFormat.human(site.seconds))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                Text(DurationFormat.percent(site.fraction))
+                    .monospacedDigit()
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 34, alignment: .trailing)
+            }
+            .font(.callout)
+
+            GeometryReader { geometry in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.secondary.opacity(0.12))
+                    Capsule()
+                        .fill(Color.teal.opacity(0.7))
+                        .frame(width: max(3, geometry.size.width * min(1, site.fraction)))
+                }
+            }
+            .frame(height: 5)
+
+            if let title = site.topTitle, !title.isEmpty {
+                Text(title)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    private func pageRow(_ page: PageUsageRow) -> some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(page.title ?? page.url)
+                    .font(.caption)
+                    .lineLimit(1)
+                Text(page.domain)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Text(DurationFormat.human(page.durationSeconds))
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    /// Chrome 总时长 = 网站明细 + 已记录间隙 + 未归类（切换瞬间/噪声过滤）。
+    @ViewBuilder
+    private var reconciliationText: some View {
+        let page = model.pageSummary
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Chrome \(DurationFormat.human(page.chromeSeconds)) = 网站 \(DurationFormat.human(page.pageSeconds)) + 间隙 \(DurationFormat.human(page.gapSeconds)) + 未归类 \(DurationFormat.human(page.unclassifiedSeconds))")
+            if !page.gaps.isEmpty {
+                Text("间隙构成：" + page.gaps.map { "\($0.displayName) \(DurationFormat.human($0.seconds))" }.joined(separator: " · "))
+            }
+            Text("未归类来自标签页切换瞬间、<1 秒噪声过滤和窗口失焦。")
+        }
+        .font(.caption2)
+        .foregroundStyle(.tertiary)
+        .padding(.top, 2)
     }
 
     private func appRow(_ app: AppUsageSummary) -> some View {
@@ -239,7 +366,7 @@ struct MainView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                Table(model.summary.segments) {
+                Table(model.summary.segments, selection: $selectedSegmentID) {
                     TableColumn("应用") { row in
                         Text(row.appName).lineLimit(1)
                     }
@@ -272,10 +399,75 @@ struct MainView: View {
                 }
                 .tableStyle(.inset)
                 .padding(.horizontal, 12)
+
+                if let row = selectedSegment {
+                    chromePagesPanel(for: row)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 4)
+                } else {
+                    Text("选中一条 Chrome 记录，可在下方查看其标签页")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 4)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .padding(.bottom, 12)
+    }
+
+    private var selectedSegment: UsageSegmentRow? {
+        guard let selectedSegmentID else { return nil }
+        return model.summary.segments.first { $0.id == selectedSegmentID }
+    }
+
+    @ViewBuilder
+    private func chromePagesPanel(for row: UsageSegmentRow) -> some View {
+        if AppModel.isChromeRow(row) {
+            let pages = model.pages(overlapping: row)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Label("Chrome 标签页", systemImage: "globe")
+                        .font(.subheadline.weight(.medium))
+                    Spacer()
+                    Text("\(pages.count) 段")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if pages.isEmpty {
+                    Text("该时段没有标签页数据（扩展未安装、未唤醒或页面不是 http/https）。")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 5) {
+                            ForEach(pages) { page in
+                                HStack(spacing: 8) {
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(page.title ?? page.url)
+                                            .font(.caption)
+                                            .lineLimit(1)
+                                        Text(page.url)
+                                            .font(.caption2)
+                                            .foregroundStyle(.tertiary)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                    }
+                                    Spacer(minLength: 8)
+                                    Text("\(Self.timeString(page.startedAt)) · \(DurationFormat.human(page.durationSeconds))")
+                                        .font(.caption2.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                    .frame(maxHeight: 120)
+                }
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.07)))
+        }
     }
 
     private static func timeString(_ date: Date) -> String {

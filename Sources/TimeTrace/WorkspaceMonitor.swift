@@ -11,6 +11,7 @@ final class WorkspaceMonitor {
     private let engine: MonitorEngine
     private let workspace = NSWorkspace.shared
     private let logger: FileLogger?
+    private let environment = AppEnvironment.current
 
     private var workspaceObservers: [NSObjectProtocol] = []
     private var distributedObservers: [NSObjectProtocol] = []
@@ -61,12 +62,18 @@ final class WorkspaceMonitor {
             self?.engine.unlockScreen()
         }
 
-        let timer = Timer(timeInterval: tickInterval, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            self.engine.tick(idleSeconds: Self.currentIdleSeconds())
+        // 验收辅助：冻结真实闲置轮询，改由 TIMETRACE_TEST_ACTIVE_AT / IDLE_AT 注入 tick。
+        // 自动化环境产生不了键鼠输入，真实闲置秒数会一直增长，会和注入事件互相打架。
+        if environment.testHooks.freezeIdlePoll {
+            logger?.log("测试钩子：已冻结真实闲置轮询，闲置状态由注入 tick 驱动")
+        } else {
+            let timer = Timer(timeInterval: tickInterval, repeats: true) { [weak self] _ in
+                guard let self else { return }
+                self.engine.tick(idleSeconds: Self.currentIdleSeconds())
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            idleTimer = timer
         }
-        RunLoop.main.add(timer, forMode: .common)
-        idleTimer = timer
 
         engine.bootstrap(frontmost: Self.frontmostIdentity(),
                          idleSeconds: Self.currentIdleSeconds())

@@ -6,6 +6,7 @@ struct AppEnvironment {
     let databaseURL: URL
     let logURL: URL?
     let supportDirectory: URL
+    let socketPath: String
     let idleThreshold: Double
     let heartbeatInterval: Double
     let testMode: Bool
@@ -21,6 +22,12 @@ struct AppEnvironment {
         var resumeAt: Double?
         var sleepAt: Double?
         var wakeAt: Double?
+        /// 模拟闲置轮询发现“恢复活动”（tick(idleSeconds: 0)）。
+        var activeAt: Double?
+        /// 模拟闲置轮询发现“已闲置”（tick(idleSeconds: 阈值)）。
+        var idleAt: Double?
+        /// 冻结真实闲置轮询（自动化环境无法产生键鼠输入，避免和注入 tick 打架）。
+        var freezeIdlePoll: Bool
     }
 
     static var current: AppEnvironment {
@@ -52,13 +59,17 @@ struct AppEnvironment {
             pauseAt: AppEnvironment.positiveDouble(env["TIMETRACE_TEST_PAUSE_AT"]),
             resumeAt: AppEnvironment.positiveDouble(env["TIMETRACE_TEST_RESUME_AT"]),
             sleepAt: AppEnvironment.positiveDouble(env["TIMETRACE_TEST_SLEEP_AT"]),
-            wakeAt: AppEnvironment.positiveDouble(env["TIMETRACE_TEST_WAKE_AT"])
+            wakeAt: AppEnvironment.positiveDouble(env["TIMETRACE_TEST_WAKE_AT"]),
+            activeAt: AppEnvironment.positiveDouble(env["TIMETRACE_TEST_ACTIVE_AT"]),
+            idleAt: AppEnvironment.positiveDouble(env["TIMETRACE_TEST_IDLE_AT"]),
+            freezeIdlePoll: env["TIMETRACE_TEST_FREEZE_IDLE"] == "1"
         )
 
         return AppEnvironment(
             databaseURL: dbURL,
             logURL: logsDisabled ? nil : support.appendingPathComponent("timetrace.log"),
             supportDirectory: support,
+            socketPath: ChromeIntegration.socketPath(environment: env),
             idleThreshold: idle,
             heartbeatInterval: heartbeat,
             testMode: testMode,
