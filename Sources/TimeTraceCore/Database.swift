@@ -89,7 +89,23 @@ public final class TimeTraceDatabase {
 
     // MARK: Schema
 
+    /// 当前 schema 版本。v1 = Phase 1（app_usage/monitor_session/meta），
+    /// v2 = Phase 2（page_usage/page_gap）。迁移只增不改，老用户数据不得丢失。
+    public static let schemaVersion = 2
+
     private func migrate() throws {
+        let version = try userVersion()
+        if version < 1 {
+            try createSchemaV1()
+            try setUserVersion(1)
+        }
+        if version < 2 {
+            try createSchemaV2()
+            try setUserVersion(2)
+        }
+    }
+
+    private func createSchemaV1() throws {
         try exec("""
         CREATE TABLE IF NOT EXISTS app_usage (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -113,7 +129,49 @@ public final class TimeTraceDatabase {
           value TEXT NOT NULL
         );
         """)
-        try exec("PRAGMA user_version = 1;")
+    }
+
+    private func createSchemaV2() throws {
+        try exec("""
+        CREATE TABLE IF NOT EXISTS page_usage (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          app_usage_id INTEGER REFERENCES app_usage(id),
+          url TEXT NOT NULL,
+          title TEXT,
+          domain TEXT NOT NULL,
+          host TEXT,
+          started_at TEXT NOT NULL,
+          ended_at TEXT,
+          duration_seconds INTEGER NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_page_usage_started ON page_usage(started_at);
+        CREATE INDEX IF NOT EXISTS idx_page_usage_domain ON page_usage(domain);
+
+        CREATE TABLE IF NOT EXISTS page_gap (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          app_usage_id INTEGER REFERENCES app_usage(id),
+          started_at TEXT NOT NULL,
+          ended_at TEXT,
+          duration_seconds INTEGER NOT NULL DEFAULT 0,
+          reason TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_page_gap_started ON page_gap(started_at);
+        """)
+    }
+
+    public func userVersion() throws -> Int {
+        try queue.sync {
+            let stmt = try prepare("PRAGMA user_version;")
+            defer { sqlite3_finalize(stmt) }
+            guard sqlite3_step(stmt) == SQLITE_ROW else { return 0 }
+            return Int(sqlite3_column_int64(stmt, 0))
+        }
+    }
+
+    private func setUserVersion(_ version: Int) throws {
+        try exec("PRAGMA user_version = \(max(0, version));")
     }
 
     private func exec(_ sql: String) throws {
@@ -140,6 +198,19 @@ public final class TimeTraceDatabase {
     private func columnText(_ stmt: OpaquePointer?, _ index: Int32) -> String? {
         guard let cString = sqlite3_column_text(stmt, index) else { return nil }
         return String(cString: cString)
+    }
+
+    private func bindID(_ stmt: OpaquePointer?, _ index: Int32, _ value: Int64?) {
+        if let value {
+            sqlite3_bind_int64(stmt, index, value)
+        } else {
+            sqlite3_bind_null(stmt, index)
+        }
+    }
+
+    private func columnID(_ stmt: OpaquePointer?, _ index: Int32) -> Int64? {
+        guard sqlite3_column_type(stmt, index) != SQLITE_NULL else { return nil }
+        return sqlite3_column_int64(stmt, index)
     }
 
     // MARK: 写入：app_usage
@@ -259,6 +330,242 @@ public final class TimeTraceDatabase {
             guard sqlite3_step(stmt) == SQLITE_ROW else { return 0 }
             return Int(sqlite3_column_int64(stmt, 0))
         }
+    }
+
+    // MARK: 写入：page_usage
+
+    @discardableResult
+    public func insertOpenPage(appUsageID: Int64?,
+                               url: String,
+                               title: String?,
+                               domain: String,
+                               host: String?,
+                               startedAt: Date,
+                               createdAt: Date = Date()) throws -> Int64 {
+        try queue.sync {
+            let sql = """
+            INSERT INTO page_usage (app_usage_id, url, title, domain, host, started_at, ended_at, duration_seconds, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, NULL, 0, ?);
+            """
+            let stmt = try prepare(sql)
+            defer { sqlite3_finalize(stmt) }
+            bindID(stmt, 1, appUsageID)
+            text(stmt, 2, url)
+            text(stmt, 3, title)
+            text(stmt, 4, domain)
+            text(stmt, 5, host)
+            text(stmt, 6, Timestamp.string(from: startedAt))
+            text(stmt, 7, Timestamp.string(from: createdAt))
+            try stepDone(stmt)
+            return sqlite3_last_insert_rowid(db)
+        }
+    }
+
+    public func closePage(id: Int64, endedAt: Date, durationSeconds: Int) throws {
+        try queue.sync {
+            let stmt = try prepare("UPDATE page_usage SET ended_at = ?, duration_seconds = ? WHERE id = ?;")
+            defer { sqlite3_finalize(stmt) }
+            text(stmt, 1, Timestamp.string(from: endedAt))
+            sqlite3_bind_int64(stmt, 2, Int64(max(0, durationSeconds)))
+            sqlite3_bind_int64(stmt, 3, id)
+            try stepDone(stmt)
+        }
+    }
+
+    public func deletePage(id: Int64) throws {
+        try queue.sync {
+            let stmt = try prepare("DELETE FROM page_usage WHERE id = ?;")
+            defer { sqlite3_finalize(stmt) }
+            sqlite3_bind_int64(stmt, 1, id)
+            try stepDone(stmt)
+        }
+    }
+
+    /// 同一个页面只改标题（SPA/加载完成后标题会补全），不拆新片段。
+    public func updatePageTitle(id: Int64, title: String?) throws {
+        try queue.sync {
+            let stmt = try prepare("UPDATE page_usage SET title = ? WHERE id = ?;")
+            defer { sqlite3_finalize(stmt) }
+            text(stmt, 1, title)
+            sqlite3_bind_int64(stmt, 2, id)
+            try stepDone(stmt)
+        }
+    }
+
+    // MARK: 查询：page_usage
+
+    public func openPages() throws -> [PageUsageRecord] {
+        try queue.sync {
+            try queryPages(whereClause: "ended_at IS NULL", bind: { _ in })
+        }
+    }
+
+    public func pages(overlapping range: DateInterval) throws -> [PageUsageRecord] {
+        let rangeStart = Timestamp.string(from: range.start)
+        let rangeEnd = Timestamp.string(from: range.end)
+        return try queue.sync {
+            try queryPages(
+                whereClause: "started_at < ? AND (ended_at IS NULL OR ended_at > ?)",
+                bind: { stmt in
+                    self.text(stmt, 1, rangeEnd)
+                    self.text(stmt, 2, rangeStart)
+                }
+            )
+        }
+    }
+
+    public func pageCount() throws -> Int {
+        try queue.sync {
+            let stmt = try prepare("SELECT COUNT(*) FROM page_usage;")
+            defer { sqlite3_finalize(stmt) }
+            guard sqlite3_step(stmt) == SQLITE_ROW else { return 0 }
+            return Int(sqlite3_column_int64(stmt, 0))
+        }
+    }
+
+    private func queryPages(whereClause: String,
+                            bind: (OpaquePointer?) -> Void) throws -> [PageUsageRecord] {
+        let sql = """
+        SELECT id, app_usage_id, url, title, domain, host, started_at, ended_at, duration_seconds, created_at
+        FROM page_usage
+        WHERE \(whereClause)
+        ORDER BY started_at ASC, id ASC;
+        """
+        let stmt = try prepare(sql)
+        defer { sqlite3_finalize(stmt) }
+        bind(stmt)
+
+        var records: [PageUsageRecord] = []
+        while true {
+            let result = sqlite3_step(stmt)
+            if result == SQLITE_DONE { break }
+            guard result == SQLITE_ROW else {
+                throw DatabaseError.step(String(cString: sqlite3_errmsg(db)))
+            }
+            guard
+                let startedText = columnText(stmt, 6),
+                let startedAt = Timestamp.date(from: startedText),
+                let createdText = columnText(stmt, 9),
+                let createdAt = Timestamp.date(from: createdText)
+            else { continue }
+
+            records.append(PageUsageRecord(
+                id: sqlite3_column_int64(stmt, 0),
+                appUsageID: columnID(stmt, 1),
+                url: columnText(stmt, 2) ?? "",
+                title: columnText(stmt, 3),
+                domain: columnText(stmt, 4) ?? "",
+                host: columnText(stmt, 5),
+                startedAt: startedAt,
+                endedAt: columnText(stmt, 7).flatMap(Timestamp.date(from:)),
+                durationSeconds: Int(sqlite3_column_int64(stmt, 8)),
+                createdAt: createdAt
+            ))
+        }
+        return records
+    }
+
+    // MARK: 写入：page_gap
+
+    @discardableResult
+    public func insertOpenGap(appUsageID: Int64?,
+                              startedAt: Date,
+                              reason: String,
+                              createdAt: Date = Date()) throws -> Int64 {
+        try queue.sync {
+            let sql = """
+            INSERT INTO page_gap (app_usage_id, started_at, ended_at, duration_seconds, reason, created_at)
+            VALUES (?, ?, NULL, 0, ?, ?);
+            """
+            let stmt = try prepare(sql)
+            defer { sqlite3_finalize(stmt) }
+            bindID(stmt, 1, appUsageID)
+            text(stmt, 2, Timestamp.string(from: startedAt))
+            text(stmt, 3, reason)
+            text(stmt, 4, Timestamp.string(from: createdAt))
+            try stepDone(stmt)
+            return sqlite3_last_insert_rowid(db)
+        }
+    }
+
+    public func closeGap(id: Int64, endedAt: Date, durationSeconds: Int) throws {
+        try queue.sync {
+            let stmt = try prepare("UPDATE page_gap SET ended_at = ?, duration_seconds = ? WHERE id = ?;")
+            defer { sqlite3_finalize(stmt) }
+            text(stmt, 1, Timestamp.string(from: endedAt))
+            sqlite3_bind_int64(stmt, 2, Int64(max(0, durationSeconds)))
+            sqlite3_bind_int64(stmt, 3, id)
+            try stepDone(stmt)
+        }
+    }
+
+    public func deleteGap(id: Int64) throws {
+        try queue.sync {
+            let stmt = try prepare("DELETE FROM page_gap WHERE id = ?;")
+            defer { sqlite3_finalize(stmt) }
+            sqlite3_bind_int64(stmt, 1, id)
+            try stepDone(stmt)
+        }
+    }
+
+    // MARK: 查询：page_gap
+
+    public func openGaps() throws -> [PageGapRecord] {
+        try queue.sync {
+            try queryGaps(whereClause: "ended_at IS NULL", bind: { _ in })
+        }
+    }
+
+    public func gaps(overlapping range: DateInterval) throws -> [PageGapRecord] {
+        let rangeStart = Timestamp.string(from: range.start)
+        let rangeEnd = Timestamp.string(from: range.end)
+        return try queue.sync {
+            try queryGaps(
+                whereClause: "started_at < ? AND (ended_at IS NULL OR ended_at > ?)",
+                bind: { stmt in
+                    self.text(stmt, 1, rangeEnd)
+                    self.text(stmt, 2, rangeStart)
+                }
+            )
+        }
+    }
+
+    private func queryGaps(whereClause: String,
+                           bind: (OpaquePointer?) -> Void) throws -> [PageGapRecord] {
+        let sql = """
+        SELECT id, app_usage_id, started_at, ended_at, duration_seconds, reason, created_at
+        FROM page_gap
+        WHERE \(whereClause)
+        ORDER BY started_at ASC, id ASC;
+        """
+        let stmt = try prepare(sql)
+        defer { sqlite3_finalize(stmt) }
+        bind(stmt)
+
+        var records: [PageGapRecord] = []
+        while true {
+            let result = sqlite3_step(stmt)
+            if result == SQLITE_DONE { break }
+            guard result == SQLITE_ROW else {
+                throw DatabaseError.step(String(cString: sqlite3_errmsg(db)))
+            }
+            guard
+                let startedText = columnText(stmt, 2),
+                let startedAt = Timestamp.date(from: startedText),
+                let createdText = columnText(stmt, 6),
+                let createdAt = Timestamp.date(from: createdText)
+            else { continue }
+            records.append(PageGapRecord(
+                id: sqlite3_column_int64(stmt, 0),
+                appUsageID: columnID(stmt, 1),
+                startedAt: startedAt,
+                endedAt: columnText(stmt, 3).flatMap(Timestamp.date(from:)),
+                durationSeconds: Int(sqlite3_column_int64(stmt, 4)),
+                reason: columnText(stmt, 5) ?? PageGapReason.missingData.rawValue,
+                createdAt: createdAt
+            ))
+        }
+        return records
     }
 
     // MARK: meta（心跳/游标）
