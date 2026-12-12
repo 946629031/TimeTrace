@@ -7,17 +7,23 @@ CONFIG="${CONFIG:-release}"
 APP_NAME="TimeTrace"
 BUNDLE_ID="com.timetrace.TimeTrace"
 APP_DIR="$PWD/$APP_NAME.app"
-VERSION="0.1.0"
+VERSION="0.2.0"
 
 export MACOSX_DEPLOYMENT_TARGET=14.0
 
 echo "==> swift build -c $CONFIG"
 swift build -c "$CONFIG" --product "$APP_NAME"
+swift build -c "$CONFIG" --product "TimeTraceNativeHost"
 
 BIN_DIR="$(swift build -c "$CONFIG" --show-bin-path)"
 BIN="$BIN_DIR/$APP_NAME"
+HOST_BIN="$BIN_DIR/TimeTraceNativeHost"
 if [ ! -x "$BIN" ]; then
   echo "error: 找不到可执行文件 $BIN" >&2
+  exit 1
+fi
+if [ ! -x "$HOST_BIN" ]; then
+  echo "error: 找不到 Native Messaging host $HOST_BIN" >&2
   exit 1
 fi
 
@@ -25,6 +31,7 @@ echo "==> 组装 $APP_NAME.app"
 rm -rf "$APP_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 cp "$BIN" "$APP_DIR/Contents/MacOS/$APP_NAME"
+cp "$HOST_BIN" "$APP_DIR/Contents/MacOS/TimeTraceNativeHost"
 
 cat > "$APP_DIR/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
