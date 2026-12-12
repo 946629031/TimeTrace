@@ -153,6 +153,8 @@ struct MainView: View {
                 }
             }
 
+            categorySection
+
             Divider()
 
             ScrollView {
@@ -173,6 +175,56 @@ struct MainView: View {
         !model.pageSummary.domains.isEmpty
             || !model.pageSummary.pages.isEmpty
             || model.pageSummary.chromeSeconds > 0
+    }
+
+    /// 全天分类：Chrome 的时间按页面分类拆，其它应用按应用分类拆，
+    /// 剩下的（切换瞬间、扩展未上报、没打标的）统一落在「未分类」。
+    private var categorySection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(model.isViewingToday ? "今日分类" : "当日分类")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text("\(DurationFormat.human(model.categorySummary.classifiedSeconds)) 已归类")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+
+            GeometryReader { geometry in
+                HStack(spacing: 1) {
+                    ForEach(PageCategory.allCases, id: \.self) { category in
+                        let fraction = model.categorySummary.fraction(in: category)
+                        if fraction > 0 {
+                            Rectangle()
+                                .fill(Self.categoryColor(category).opacity(0.8))
+                                .frame(width: max(2, geometry.size.width * fraction))
+                        }
+                    }
+                }
+                .clipShape(Capsule())
+            }
+            .frame(height: 8)
+            .background(Capsule().fill(Color.secondary.opacity(0.12)))
+
+            LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading),
+                                GridItem(.flexible(), alignment: .leading)],
+                      alignment: .leading, spacing: 4) {
+                ForEach(PageCategory.allCases, id: \.self) { category in
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(Self.categoryColor(category))
+                            .frame(width: 6, height: 6)
+                        Text(category.displayName)
+                            .foregroundStyle(.secondary)
+                        Text(DurationFormat.human(model.categorySummary.seconds(in: category)))
+                            .monospacedDigit()
+                        Spacer(minLength: 0)
+                    }
+                    .font(.caption2)
+                }
+            }
+        }
     }
 
     private var appsSection: some View {
@@ -282,7 +334,7 @@ struct MainView: View {
     }
 
     @ViewBuilder
-    private func categoryMenu(for page: PageUsageRow) -> some View {
+    private func pageCategoryMenu(for page: PageUsageRow) -> some View {
         ForEach(PageCategory.allCases, id: \.self) { category in
             Button {
                 model.setCategory(category, forURLKey: page.urlKey)
@@ -296,6 +348,67 @@ struct MainView: View {
         }
         Divider()
         Text(page.urlKey)
+    }
+
+    /// 明细行右键菜单：Chrome 行改「该段占用最久的页面」，其它应用改应用本身。
+    @ViewBuilder
+    private func detailCategoryMenu(for row: UsageSegmentRow) -> some View {
+        switch model.categoryTarget(for: row) {
+        case .page(let urlKey, let label):
+            ForEach(PageCategory.allCases, id: \.self) { category in
+                Button {
+                    model.setCategory(category, forURLKey: urlKey)
+                } label: {
+                    if model.category(forURLKey: urlKey) == category {
+                        Label(category.displayName, systemImage: "checkmark")
+                    } else {
+                        Text(category.displayName)
+                    }
+                }
+            }
+            Divider()
+            Text("页面：\(label)")
+        case .app(let appKey, let label):
+            ForEach(PageCategory.allCases, id: \.self) { category in
+                Button {
+                    model.setCategory(category, forAppKey: appKey)
+                } label: {
+                    if model.category(forAppKey: appKey) == category {
+                        Label(category.displayName, systemImage: "checkmark")
+                    } else {
+                        Text(category.displayName)
+                    }
+                }
+            }
+            Divider()
+            Text("应用：\(label)（该应用全部记录一起变）")
+        case .unavailable(let reason):
+            Text(reason)
+        }
+    }
+
+    @ViewBuilder
+    private func appCategoryMenu(_ app: AppUsageSummary) -> some View {
+        switch model.categoryTarget(for: app) {
+        case .app(let appKey, let label):
+            ForEach(PageCategory.allCases, id: \.self) { category in
+                Button {
+                    model.setCategory(category, forAppKey: appKey)
+                } label: {
+                    if model.category(forAppKey: appKey) == category {
+                        Label(category.displayName, systemImage: "checkmark")
+                    } else {
+                        Text(category.displayName)
+                    }
+                }
+            }
+            Divider()
+            Text("应用：\(label)（该应用全部记录一起变）")
+        case .unavailable(let reason):
+            Text(reason)
+        case .page:
+            EmptyView()
+        }
     }
 
     private func siteRow(_ site: SiteUsageSummary) -> some View {
@@ -359,7 +472,7 @@ struct MainView: View {
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
-        .contextMenu { categoryMenu(for: page) }
+        .contextMenu { pageCategoryMenu(for: page) }
     }
 
     /// Chrome 总时长 = 网站明细 + 已记录间隙 + 未归类（切换瞬间/噪声过滤）。
@@ -384,6 +497,10 @@ struct MainView: View {
                 Text(AppModel.shortAppName(app.appName))
                     .lineLimit(1)
                     .truncationMode(.tail)
+                let category = model.category(for: app)
+                if category.isClassified {
+                    categoryTag(category)
+                }
                 Spacer(minLength: 8)
                 Text(DurationFormat.human(app.seconds))
                     .monospacedDigit()
@@ -407,6 +524,7 @@ struct MainView: View {
             }
             .frame(height: 6)
         }
+        .contextMenu { appCategoryMenu(app) }
     }
 
     // MARK: - 右列：明细
@@ -436,10 +554,16 @@ struct MainView: View {
             } else {
                 Table(model.summary.segments, selection: $selectedSegmentID) {
                     TableColumn("应用") { row in
-                        Text(model.displayName(for: row))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .help(model.displayName(for: row))
+                        HStack(spacing: 6) {
+                            Text(model.displayName(for: row))
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .help(model.displayName(for: row))
+                            let category = model.category(for: row)
+                            if category.isClassified {
+                                categoryTag(category)
+                            }
+                        }
                     }
                     .width(min: 180, ideal: 250)
 
@@ -469,6 +593,12 @@ struct MainView: View {
                     .width(min: 80, ideal: 90)
                 }
                 .tableStyle(.inset)
+                .contextMenu(forSelectionType: Int64.self) { ids in
+                    if let id = ids.first,
+                       let row = model.summary.segments.first(where: { $0.id == id }) {
+                        detailCategoryMenu(for: row)
+                    }
+                }
                 .padding(.horizontal, 12)
 
                 if let row = selectedSegment {
@@ -535,7 +665,7 @@ struct MainView: View {
                                         .font(.caption2.monospacedDigit())
                                         .foregroundStyle(.secondary)
                                 }
-                                .contextMenu { categoryMenu(for: page) }
+                                .contextMenu { pageCategoryMenu(for: page) }
                             }
                         }
                     }

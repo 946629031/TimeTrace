@@ -9,6 +9,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var summary: UsageSummary = .empty
     @Published private(set) var pageSummary: PageUsageSummary = .empty
     @Published private(set) var categories: [String: PageCategoryEntry] = [:]
+    @Published private(set) var appCategories: [String: AppCategoryEntry] = [:]
+    @Published private(set) var categorySummary: CategorySummary = .empty
     @Published private(set) var todaySeconds: Int = 0
     @Published private(set) var status: MonitorStatus = .running
     @Published private(set) var currentAppName: String?
@@ -104,12 +106,17 @@ final class AppModel: ObservableObject {
                 return ChromeIntegration.bundleIDs.contains(bundleID)
             }
             categories = try database.pageCategories()
+            appCategories = try database.appCategories()
             pageSummary = PageStatistics.summary(pages: pages,
                                                  gaps: gaps,
                                                  chromeRecords: chromeRecords,
                                                  categories: categories,
                                                  range: range,
                                                  now: now)
+
+            categorySummary = CategoryStatistics.summary(usage: summary,
+                                                          pages: pageSummary,
+                                                          appCategories: appCategories)
 
             let todayRange = UsageStatistics.dayRange(containing: now)
             let todayRecords = try database.records(overlapping: todayRange)
@@ -157,6 +164,71 @@ final class AppModel: ObservableObject {
 
     func category(forURLKey urlKey: String) -> PageCategory {
         categories[urlKey]?.category ?? .unknown
+    }
+
+    // MARK: - 应用分类
+
+    /// 用户在界面里给某个应用定分类，对该应用的全部记录生效。
+    func setCategory(_ category: PageCategory, forAppKey appKey: String) {
+        guard !appKey.isEmpty else { return }
+        do {
+            try database.setAppCategory(appKey: appKey, category: category, source: CategorySource.user)
+            refresh()
+        } catch {
+            loadError = "写入分类失败：\(error)"
+        }
+    }
+
+    func category(forAppKey appKey: String) -> PageCategory {
+        appCategories[appKey]?.category ?? .unknown
+    }
+
+    // MARK: - 明细行的分类目标
+
+    /// 右键一条明细时到底改什么：
+    /// - Chrome 行 → 该段占用最久的那条页面（同一 URL 的结论全局生效）；
+    /// - 其它应用 → 应用本身（整天的该应用记录一起变）。
+    enum CategoryTarget: Equatable {
+        case page(urlKey: String, label: String)
+        case app(appKey: String, label: String)
+        case unavailable(String)
+    }
+
+    func categoryTarget(for row: UsageSegmentRow) -> CategoryTarget {
+        if Self.isChromeRow(row) {
+            guard let page = dominantPage(for: row) else {
+                return .unavailable("该段没有标签页数据（扩展未上报），分不了类")
+            }
+            let title = page.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return .page(urlKey: page.urlKey, label: title.isEmpty ? page.domain : title)
+        }
+        let appKey = AppCategoryKey.key(bundleID: row.bundleID, name: row.appName)
+        return .app(appKey: appKey, label: Self.shortAppName(row.appName))
+    }
+
+    func category(for row: UsageSegmentRow) -> PageCategory {
+        switch categoryTarget(for: row) {
+        case .page(let urlKey, _): return category(forURLKey: urlKey)
+        case .app(let appKey, _): return category(forAppKey: appKey)
+        case .unavailable: return .unknown
+        }
+    }
+
+    /// 「按应用」列表里的一行：Chrome 不能按应用分类（同浏览器里学习/娱乐混在一起）。
+    func categoryTarget(for app: AppUsageSummary) -> CategoryTarget {
+        if AppCategoryKey.isChrome(summaryKey: app.key) {
+            return .unavailable("Chrome 按页面分类，请在明细记录里右键标签页")
+        }
+        let appKey = AppCategoryKey.key(bundleID: app.bundleID, name: app.appName)
+        return .app(appKey: appKey, label: Self.shortAppName(app.appName))
+    }
+
+    func category(for app: AppUsageSummary) -> PageCategory {
+        switch categoryTarget(for: app) {
+        case .page(let urlKey, _): return category(forURLKey: urlKey)
+        case .app(let appKey, _): return category(forAppKey: appKey)
+        case .unavailable: return .unknown
+        }
     }
 
     /// 展示用应用名：`Google Chrome` → `Chrome`（Beta / Canary 保留后缀）。
