@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "时迹 TimeTrace 标签页记录",
+  "version": "0.2.0",
+  "description": "只把当前活动标签页的 URL、标题、域名和切换时间发给本机时迹 App；不采集页面内容，不联网。",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAttM0GeQQoJTod6YwiUfZJpoHcomLo7MRlIYtjnxgXUFZLCck/9/dCD2ysz9x3KEeBPad062Nb/9AVE/z6wHZP2DMS06H3aS9wPoNUQlfKQD80itYdMCv7VgduJfWe5ndUSe6qLi27vP3qJnMdsqRMyyisLJ16ebomsjxkwPDscml+7M90xkz2+5ykUs8Z+JLIlpLSkplpAB0hT1FmpwHZwoOz8ZaRH35v+RkmkOnOR1COnbt2wQBxndt+14BVObWlup8roMrarFoeNrULWr8qxzhmWoncCp2DOj1HMF5uyrLprLWUdnTcnCnF+9UTHjYAZh+51TrcBS53WCvps3RfwIDAQAB",
+  "permissions": ["tabs", "nativeMessaging", "storage"],
+  "background": {
+    "service_worker": "dist/background.js"
+  },
+  "minimum_chrome_version": "116"
+}
