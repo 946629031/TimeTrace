@@ -414,12 +414,14 @@ struct DiaryView: View {
         let x = leftGutter + CGFloat(block.column) * (columnWidth + blockGap)
         let y = yPosition(for: block.startAt)
         // 与 DiaryStatistics 的最小可视时长保持一致：30 分钟 ≈ 23pt
-        let height = max(hourHeight * 0.5, CGFloat(block.durationSeconds) / 3600 * hourHeight)
+        let realHeight = CGFloat(block.durationSeconds) / 3600 * hourHeight
+        let height = max(hourHeight * 0.5, realHeight)
 
         return DiaryBlockView(
             block: block,
             columnWidth: columnWidth,
             height: height,
+            realHeight: realHeight,
             center: CGPoint(x: x + columnWidth / 2, y: y + height / 2),
             onExtend: { extendToNow(block.id) },
             onEdit: { beginEditing(block.id) },
@@ -508,6 +510,8 @@ private struct DiaryBlockView: View {
     let block: DiaryBlock
     let columnWidth: CGFloat
     let height: CGFloat
+    /// 按真实时长算出来的高度. 短事件被撑到最小高度时, 这个值会比 `height` 小.
+    let realHeight: CGFloat
     let center: CGPoint
     let onExtend: () -> Void
     let onEdit: () -> Void
@@ -534,10 +538,14 @@ private struct DiaryBlockView: View {
         VStack(alignment: .leading, spacing: 1) {
             if isHovering {
                 timeRow
-            } else {
+            } else if height > 30 {
                 Text(block.label)
                     .font(.system(size: 11, weight: .semibold))
                     .lineLimit(height > 42 ? 2 : 1)
+            } else {
+                // 只有一行高度: 内容和时长并排, 时长永远可见 ——
+                // 短块的时长本来就被撑高过, 再不写出来, 两条一长一短看着就像一样长.
+                inlineRow
             }
 
             if height > 30 {
@@ -564,7 +572,7 @@ private struct DiaryBlockView: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color.accentColor)
         )
-        .help("\(block.label) · \(DurationFormat.human(block.durationSeconds))")
+        .help(helpText)
         .onHover { inside in
             withAnimation(.easeOut(duration: 0.12)) { isHovering = inside }
         }
@@ -574,6 +582,32 @@ private struct DiaryBlockView: View {
             Button("修改开始 / 结束时间…", action: onEdit)
             Divider()
             Button("删除这条自记", role: .destructive, action: onDelete)
+        }
+    }
+
+    /// 短事件被撑到最小高度时, 色块比真实时长要长.
+    /// 界面上不为此加纹理(会压到文字), 但在提示里说清楚, 免得拿色块长短当依据。
+    private var isStretched: Bool { height - realHeight > 0.6 }
+
+    private var helpText: String {
+        let base = "\(block.label) · \(DurationFormat.human(block.durationSeconds))"
+        return isStretched ? base + " · 短事件按最小高度显示" : base
+    }
+
+    /// 单行块的内容行: 内容占用剩余宽度、可截断, 时长固定在右端不被挤掉。
+    private var inlineRow: some View {
+        HStack(spacing: 4) {
+            Text(block.label)
+                .font(.system(size: 11, weight: .semibold))
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .layoutPriority(-1)
+            Text(DurationFormat.human(block.durationSeconds))
+                .font(.system(size: 10))
+                .monospacedDigit()
+                .opacity(0.82)
+                .fixedSize()
+                .layoutPriority(1)
         }
     }
 
