@@ -915,6 +915,21 @@ public final class TimeTraceDatabase {
         }
     }
 
+    /// 改一条自记的时间与内容。只动 `diary_entry`, `created_at` 保持首次写入的时刻。
+    public func updateDiaryEntry(id: Int64, startAt: Date, endAt: Date, label: String) throws {
+        try queue.sync {
+            let stmt = try prepare("""
+            UPDATE diary_entry SET start_at = ?, end_at = ?, label = ? WHERE id = ?;
+            """)
+            defer { sqlite3_finalize(stmt) }
+            text(stmt, 1, Timestamp.string(from: startAt))
+            text(stmt, 2, Timestamp.string(from: endAt))
+            text(stmt, 3, label)
+            sqlite3_bind_int64(stmt, 4, id)
+            try stepDone(stmt)
+        }
+    }
+
     public func deleteDiaryEntry(id: Int64) throws {
         try queue.sync {
             let stmt = try prepare("DELETE FROM diary_entry WHERE id = ?;")

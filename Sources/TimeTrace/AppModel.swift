@@ -190,6 +190,35 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// 改一条已有的自记。返回 nil 表示成功，否则是给用户看的中文错误。
+    @discardableResult
+    func updateDiaryEntry(id: Int64, start: Date, end: Date, label: String) -> String? {
+        let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "写点内容再保存" }
+        guard end > start else { return "结束时间要晚于开始时间" }
+        do {
+            try database.updateDiaryEntry(id: id, startAt: start, endAt: end, label: trimmed)
+            refresh()
+            return nil
+        } catch {
+            return "保存失败：\(error)"
+        }
+    }
+
+    /// 把某条自记的结束时间拉到此刻（「这件事我一直做到现在」）。
+    @discardableResult
+    func extendDiaryEntryToNow(id: Int64) -> String? {
+        guard let entry = diaryEntries.first(where: { $0.id == id }) else {
+            return "这条自记已经不在了"
+        }
+        let now = DiaryDraftPlanner.minutePrecision(Date())
+        guard now > entry.startAt else {
+            return "现在还没到这条的开始时间（\(DiaryDraftPlanner.minutePrecision(entry.startAt).formatted(date: .omitted, time: .shortened))），没法往后延。"
+        }
+        guard now != entry.endAt else { return "结束时间已经是现在了" }
+        return updateDiaryEntry(id: id, start: entry.startAt, end: now, label: entry.label)
+    }
+
     // MARK: - 页面明细
 
     /// 某条 app_usage 片段覆盖时间内的标签页记录（用于 Chrome 行展开）。

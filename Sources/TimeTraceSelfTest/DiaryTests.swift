@@ -51,6 +51,37 @@ func runDiaryTests(_ t: TestHarness) {
         t.equal(try db.diaryEntries(overlapping: day13).count, 1)
     }
 
+    t.test("自记: 改时间与内容后仍是同一条, created_at 不变") {
+        let db = try TimeTraceDatabase(path: ":memory:")
+        let created = date(12, 1, 0)
+        let id = try db.insertDiaryEntry(startAt: date(12, 13, 0), endAt: date(12, 15, 18),
+                                        label: "学习", createdAt: created)
+        try db.updateDiaryEntry(id: id, startAt: date(12, 13, 30), endAt: date(12, 16, 0),
+                                label: "学习（续）")
+
+        let day = UsageStatistics.dayRange(containing: date(12, 18, 0), calendar: calendar)
+        let rows = try db.diaryEntries(overlapping: day)
+        t.equal(rows.count, 1, "改不是删了再插")
+        t.equal(rows.first?.id, id)
+        t.equal(rows.first?.startAt, date(12, 13, 30))
+        t.equal(rows.first?.endAt, date(12, 16, 0))
+        t.equal(rows.first?.label, "学习（续）")
+        t.equal(rows.first?.durationSeconds, 2 * 3600 + 30 * 60)
+        t.equal(rows.first?.createdAt, created, "首次写入的时刻不动")
+    }
+
+    t.test("自记: 改到别的时间段后, 落在正确的日期里") {
+        let db = try TimeTraceDatabase(path: ":memory:")
+        let id = try db.insertDiaryEntry(startAt: date(12, 22, 0), endAt: date(12, 23, 0), label: "夜读")
+        // 往后挪一小时, 跨过零点
+        try db.updateDiaryEntry(id: id, startAt: date(12, 23, 30), endAt: date(13, 0, 30), label: "夜读")
+
+        let day12 = UsageStatistics.dayRange(containing: date(12, 12, 0), calendar: calendar)
+        let day13 = UsageStatistics.dayRange(containing: date(13, 12, 0), calendar: calendar)
+        t.equal(try db.diaryEntries(overlapping: day12).count, 1, "12 日仍能看到(23:30 起)")
+        t.equal(try db.diaryEntries(overlapping: day13).count, 1, "13 日也能看到(到 00:30)")
+    }
+
     t.test("自记: 按开始时间升序, 删除后不再出现") {
         let db = try TimeTraceDatabase(path: ":memory:")
         try db.insertDiaryEntry(startAt: date(12, 15, 0), endAt: date(12, 16, 0), label: "后")

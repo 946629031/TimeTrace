@@ -11,6 +11,8 @@ struct DiaryView: View {
     /// 开始 / 结束时间与内容都存在 `model.diaryDraft` 里，不用 `@State`：
     /// 切到别的页签会把整个视图销毁，`@State` 留不住「已经开始记录了」这件事。
     @State private var errorText: String?
+    /// 正在编辑的那条自记；非 nil 时弹修改窗口。
+    @State private var editingEntry: DiaryEntryRecord?
 
     /// 时间轴刻度：每小时 46pt，24 小时一屏放不下，靠滚动。
     private let hourHeight: CGFloat = 46
@@ -41,6 +43,9 @@ struct DiaryView: View {
         .onChange(of: model.selectedDate) { _, _ in
             errorText = nil
             seedDraft()
+        }
+        .sheet(item: $editingEntry) { entry in
+            DiaryEditorSheet(model: model, entry: entry)
         }
     }
 
@@ -429,6 +434,10 @@ struct DiaryView: View {
         )
         .help("\(block.label) · \(DurationFormat.human(block.durationSeconds))")
         .contextMenu {
+            Button("更新到当前时间") { extendToNow(block.id) }
+                .disabled(!canExtendToNow(block))
+            Button("修改开始 / 结束时间…") { beginEditing(block.id) }
+            Divider()
             Button("删除这条自记", role: .destructive) {
                 model.deleteDiaryEntry(id: block.id)
             }
@@ -487,9 +496,29 @@ struct DiaryView: View {
     }
 
     private func entryRow(_ entry: DiaryEntryRecord) -> some View {
-        DiaryEntryRow(entry: entry) {
-            model.deleteDiaryEntry(id: entry.id)
+        DiaryEntryRow(entry: entry,
+                      onExtend: { extendToNow(entry.id) },
+                      onEdit: { beginEditing(entry.id) },
+                      onDelete: { model.deleteDiaryEntry(id: entry.id) })
+    }
+
+    /// 「这件事我一直做到现在」：把结束时间改为此刻。
+    private func extendToNow(_ id: Int64) {
+        if let message = model.extendDiaryEntryToNow(id: id) {
+            errorText = message
+        } else {
+            errorText = nil
         }
+    }
+
+    private func canExtendToNow(_ block: DiaryBlock) -> Bool {
+        Date() > block.startAt
+    }
+
+    private func beginEditing(_ id: Int64) {
+        guard let entry = model.diaryEntries.first(where: { $0.id == id }) else { return }
+        errorText = nil
+        editingEntry = entry
     }
 }
 
@@ -497,6 +526,8 @@ struct DiaryView: View {
 /// 用固定宽度的占位撑住右侧时长，鼠标划过时数字不会左右跳。
 private struct DiaryEntryRow: View {
     let entry: DiaryEntryRecord
+    let onExtend: () -> Void
+    let onEdit: () -> Void
     let onDelete: () -> Void
 
     @State private var isHovering = false
@@ -538,6 +569,10 @@ private struct DiaryEntryRow: View {
             withAnimation(.easeOut(duration: 0.12)) { isHovering = inside }
         }
         .contextMenu {
+            Button("更新到当前时间", action: onExtend)
+                .disabled(Date() <= entry.startAt)
+            Button("修改开始 / 结束时间…", action: onEdit)
+            Divider()
             Button("删除这条自记", role: .destructive, action: onDelete)
         }
     }
@@ -547,8 +582,8 @@ private struct DiaryEntryRow: View {
     }
 }
 
-/// 时间统一只显示到分钟，页面上多处共用一份 formatter。
-private enum DiaryTimeFormat {
+/// 时间统一只显示到分钟，页面上多处共用一份 formatter（编辑弹窗也用）。
+enum DiaryTimeFormat {
     private static let formatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm"
