@@ -374,6 +374,18 @@ struct MainView: View {
             }
         }
         Divider()
+        Button {
+            URLActions.copy(page.url)
+        } label: {
+            Label("复制地址", systemImage: "doc.on.doc")
+        }
+        Button {
+            URLActions.open(page.url)
+        } label: {
+            Label("在浏览器中打开", systemImage: "arrow.up.right.square")
+        }
+        .disabled(!URLActions.canOpen(page.url))
+        Divider()
         Text(page.urlKey)
     }
 
@@ -476,6 +488,7 @@ struct MainView: View {
                     .lineLimit(1)
             }
         }
+        .hoverHighlight()
     }
 
     private func pageRow(_ page: PageUsageRow) -> some View {
@@ -500,6 +513,7 @@ struct MainView: View {
                 .foregroundStyle(.secondary)
         }
         .contextMenu { pageCategoryMenu(for: page) }
+        .hoverHighlight()
     }
 
     /// Chrome 总时长 = 网站明细 + 已记录间隙 + 未归类（切换瞬间/噪声过滤）。
@@ -552,6 +566,7 @@ struct MainView: View {
             .frame(height: 6)
         }
         .contextMenu { appCategoryMenu(app) }
+        .hoverHighlight()
     }
 
     // MARK: - 右列：明细
@@ -672,7 +687,7 @@ struct MainView: View {
                         VStack(alignment: .leading, spacing: 5) {
                             ForEach(pages) { page in
                                 HStack(spacing: 8) {
-                                    VStack(alignment: .leading, spacing: 1) {
+                                    VStack(alignment: .leading, spacing: 2) {
                                         HStack(spacing: 5) {
                                             Text(page.title ?? page.url)
                                                 .font(.caption)
@@ -681,11 +696,17 @@ struct MainView: View {
                                                 categoryTag(page.category)
                                             }
                                         }
-                                        Text(page.url)
-                                            .font(.caption2)
-                                            .foregroundStyle(.tertiary)
-                                            .lineLimit(1)
-                                            .truncationMode(.middle)
+                                        HStack(spacing: 5) {
+                                            Text(page.url)
+                                                .font(.caption2)
+                                                .foregroundStyle(.tertiary)
+                                                .lineLimit(1)
+                                                .truncationMode(.tail)
+                                                .textSelection(.enabled)
+                                                .help(page.url)
+                                            CopyURLButton(url: page.url)
+                                            OpenURLButton(url: page.url)
+                                        }
                                     }
                                     Spacer(minLength: 8)
                                     Text("\(Self.timeString(page.startedAt)) · \(DurationFormat.human(page.durationSeconds))")
@@ -693,12 +714,14 @@ struct MainView: View {
                                         .foregroundStyle(.secondary)
                                 }
                                 .contextMenu { pageCategoryMenu(for: page) }
+                                .hoverHighlight(horizontalOutset: 4, verticalOutset: 3, opacity: 0.06)
                             }
                         }
                     }
                     .frame(maxHeight: 120)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.07)))
         }

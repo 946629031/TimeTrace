@@ -185,20 +185,7 @@ struct BoardView: View {
 
         return HStack(alignment: .bottom, spacing: 3) {
             ForEach(model.boardHourly) { bucket in
-                let ratio = Double(bucket.seconds) / Double(peak)
-                ZStack(alignment: .bottom) {
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(Color.secondary.opacity(0.055))
-                    if bucket.seconds > 0 {
-                        RoundedRectangle(cornerRadius: 2)
-                            .fill(Color.accentColor.opacity(0.35 + 0.65 * ratio))
-                            .frame(height: max(4, 48 * ratio))
-                    }
-                }
-                .frame(maxWidth: 26)
-                .frame(maxWidth: .infinity)
-                .frame(height: 48)
-                .help("\(bucket.hour):00 - \(bucket.hour + 1):00 · \(DurationFormat.human(bucket.seconds))")
+                HourBar(bucket: bucket, peak: peak)
             }
         }
     }
@@ -215,10 +202,10 @@ struct BoardView: View {
                 let peak = max(1, model.summary.apps.first?.seconds ?? 1)
                 ForEach(model.summary.apps.prefix(6)) { app in
                     let color = CategoryPalette.color(model.category(for: app))
-                    barRow(label: AppModel.shortAppName(app.appName),
-                           seconds: app.seconds,
-                           ratio: Double(app.seconds) / Double(peak),
-                           color: color)
+                    BoardBarRow(label: AppModel.shortAppName(app.appName),
+                                seconds: app.seconds,
+                                ratio: Double(app.seconds) / Double(peak),
+                                color: color)
                 }
             }
             Spacer(minLength: 0)
@@ -240,10 +227,10 @@ struct BoardView: View {
             } else {
                 let peak = max(1, model.pageSummary.domains.first?.seconds ?? 1)
                 ForEach(model.pageSummary.domains.prefix(6)) { site in
-                    barRow(label: site.domain,
-                           seconds: site.seconds,
-                           ratio: Double(site.seconds) / Double(peak),
-                           color: CategoryPalette.color(site.category))
+                    BoardBarRow(label: site.domain,
+                                seconds: site.seconds,
+                                ratio: Double(site.seconds) / Double(peak),
+                                color: CategoryPalette.color(site.category))
                 }
             }
             Spacer(minLength: 0)
@@ -262,34 +249,6 @@ struct BoardView: View {
             Text(trailing)
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
-        }
-    }
-
-    private func barRow(label: String, seconds: Int, ratio: Double, color: Color) -> some View {
-        HStack(spacing: 8) {
-            Text(label)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .frame(width: 104, alignment: .leading)
-
-            GeometryReader { geometry in
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(Color.secondary.opacity(0.12))
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(color)
-                        .frame(width: max(3, geometry.size.width * min(1, max(0, ratio))))
-                }
-            }
-            .frame(height: 8)
-
-            Text(DurationFormat.human(seconds))
-                .font(.caption)
-                .monospacedDigit()
-                .foregroundStyle(.primary)
-                .frame(width: 58, alignment: .trailing)
         }
     }
 
@@ -312,7 +271,7 @@ struct BoardView: View {
                     .foregroundStyle(.tertiary)
                 Spacer()
                 if let best = model.boardWeek.max(by: { $0.seconds < $1.seconds }), best.seconds > 0 {
-                    Text("最多 \(weekdayLabel(best.day)) \(DurationFormat.human(best.seconds))")
+                    Text("最多 \(Self.weekdayLabel(best.day)) \(DurationFormat.human(best.seconds))")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -331,37 +290,138 @@ struct BoardView: View {
 
         return HStack(alignment: .bottom, spacing: 10) {
             ForEach(model.boardWeek) { bucket in
-                let ratio = Double(bucket.seconds) / Double(peak)
-                let isSelected = Calendar.current.isDate(bucket.day, inSameDayAs: model.selectedDate)
-                VStack(spacing: 4) {
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(bucket.seconds > 0
-                              ? Color.accentColor.opacity(isSelected ? 0.95 : 0.45)
-                              : Color.secondary.opacity(0.14))
-                        .frame(maxWidth: 46)
-                        .frame(height: bucket.seconds > 0 ? max(4, 38 * ratio) : 3)
-                        .frame(maxWidth: .infinity)
-                    Text(weekdayLabel(bucket.day))
-                        .font(.caption2)
-                        .foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
-                }
-                .frame(maxWidth: .infinity, alignment: .bottom)
-                .help("\(dayLabel(bucket.day)) · \(DurationFormat.human(bucket.seconds))")
+                WeekBar(bucket: bucket,
+                        peak: peak,
+                        isSelected: Calendar.current.isDate(bucket.day, inSameDayAs: model.selectedDate),
+                        onSelect: { model.selectedDate = bucket.day })
             }
         }
     }
 
-    private func weekdayLabel(_ date: Date) -> String {
+    static func weekdayLabel(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "M/d"
         return formatter.string(from: date)
     }
 
-    private func dayLabel(_ date: Date) -> String {
+    static func dayLabel(_ date: Date) -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "zh_CN")
         formatter.dateFormat = "M 月 d 日 EEEE"
         return formatter.string(from: date)
+    }
+}
+
+// MARK: - 看板里的小视图
+
+/// 24 小时里的一根柱子。空时段也有一个浅槽, 悬停时槽变深,
+/// 这样鼠标划过时能看出"扫到了哪一格", 不会像滑动在空白上。
+private struct HourBar: View {
+    let bucket: BoardHourBucket
+    let peak: Int
+
+    @State private var hovering = false
+
+    var body: some View {
+        let ratio = Double(bucket.seconds) / Double(max(1, peak))
+
+        ZStack(alignment: .bottom) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(Color.secondary.opacity(hovering ? 0.16 : 0.055))
+            if bucket.seconds > 0 {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(Color.accentColor.opacity(0.35 + 0.65 * ratio))
+                    .frame(height: max(4, 48 * ratio))
+            }
+        }
+        .frame(maxWidth: 26)
+        .frame(maxWidth: .infinity)
+        .frame(height: 48)
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovering)
+        .help("\(bucket.hour):00 - \(bucket.hour + 1):00 · \(DurationFormat.human(bucket.seconds))")
+    }
+}
+
+/// 应用 / 站点排行里的一行。悬停时轨道底色加深、数值提亮,
+/// 用最小的改动给出"这一行是可指的"感觉, 不改变卡片内部排版。
+private struct BoardBarRow: View {
+    let label: String
+    let seconds: Int
+    let ratio: Double
+    let color: Color
+
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(hovering ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(width: 104, alignment: .leading)
+
+            GeometryReader { geometry in
+                ZStack(alignment: .leading) {
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(Color.secondary.opacity(hovering ? 0.19 : 0.12))
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(color)
+                        .frame(width: max(3, geometry.size.width * min(1, max(0, ratio))))
+                }
+            }
+            .frame(height: 8)
+
+            Text(DurationFormat.human(seconds))
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(.primary)
+                .frame(width: 58, alignment: .trailing)
+        }
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovering)
+    }
+}
+
+/// 近 7 天里的一根柱子: 悬停提亮 + 手型, 点一下把整页切到那一天。
+private struct WeekBar: View {
+    let bucket: BoardDayBucket
+    let peak: Int
+    let isSelected: Bool
+    let onSelect: () -> Void
+
+    @State private var hovering = false
+
+    var body: some View {
+        let ratio = Double(bucket.seconds) / Double(max(1, peak))
+
+        Button(action: onSelect) {
+            VStack(spacing: 4) {
+                RoundedRectangle(cornerRadius: 3)
+                    .fill(bucket.seconds > 0
+                          ? Color.accentColor.opacity(fillOpacity)
+                          : Color.secondary.opacity(hovering ? 0.26 : 0.14))
+                    .frame(maxWidth: 46)
+                    .frame(height: bucket.seconds > 0 ? max(4, 38 * ratio) : 3)
+                    .frame(maxWidth: .infinity)
+                Text(BoardView.weekdayLabel(bucket.day))
+                    .font(.caption2)
+                    .foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
+            }
+            .frame(maxWidth: .infinity, alignment: .bottom)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .pointerOnHover()
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovering)
+        .help("\(BoardView.dayLabel(bucket.day)) · \(DurationFormat.human(bucket.seconds)) · 点击查看")
+    }
+
+    private var fillOpacity: Double {
+        if isSelected { return 0.95 }
+        return hovering ? 0.72 : 0.45
     }
 }
