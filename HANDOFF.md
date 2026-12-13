@@ -22,7 +22,9 @@
 | 开源 README | Unreleased | 英文 README.md(首页默认) + 中文 README_CN.md 双语互链, 开发文档在 `docs/DEVELOPMENT.md`, 补 MIT LICENSE, 截图用演示数据 |
 
 下一个建议: **把分析结果显示出来**（看板/明细各接一处）→ 闲置阈值可调 → CSV 导出。
-开源前还需: 用户自己确认仓库地址填进两份 README 的 clone 命令(`<your-repository-url>` / `<你的仓库地址>`)、决定是否正式发 Release(签名公证)。
+开源已落地: 仓库 `https://github.com/946629031/TimeTrace`(public), 两份 README 已填真实地址,
+Release v0.8.4 已发布(应用 zip + 扩展 zip, 含 xattr 放行说明与自包含 host 注册命令)。
+尚未做: Apple 签名公证(下载仍需 xattr)、扩展私钥仍在公开仓库 `chrome-extension/keys/`(风险低, 可考虑清理)。
 
 ## 最近七轮 (0.8.1 / 0.8.2 / 0.8.3 / 0.8.4)
 
