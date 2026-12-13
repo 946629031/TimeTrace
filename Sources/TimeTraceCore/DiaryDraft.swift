@@ -3,8 +3,9 @@ import Foundation
 /// 自记页正在填的那一段。
 ///
 /// `startPinned` / `endPinned` 是给「开始记录」「记录结束」两个按钮用的：
-/// 点过之后这一端就由用户说了算, 切到别的页签再切回来也不许被「当前时刻」盖掉.
-/// 没点过的一端仍然按默认规则播种（今天 = 此刻, 别的日子 = 接续上一条）.
+/// 点过之后这一端就由用户说了算, 图标从时钟变成对勾.
+/// 切页不再写入「当前时刻」: 草稿里已有的值一律保留, 只有空值才按默认规则播种
+/// （接在这一天最后一条之后, 再没有就停在 09:00）.
 public struct DiaryDraft: Equatable, Sendable {
     public var start: Date?
     public var end: Date?
@@ -44,25 +45,22 @@ public enum DiaryDraftPlanner {
 
     /// 播种草稿。
     ///
-    /// - 开始时间: 手工记过（`startPinned`）且仍属于这一天就原样保留 —— 这是用户要的优先级;
-    ///   否则看今天用此刻、看别的日子接在这一天最后一条之后、再没有就停在 09:00.
+    /// - 开始时间: 草稿里已有且仍属于这一天的值一律保留（不管有没有点过「开始记录」）;
+    ///   否则接在这一天最后一条之后、再没有就停在 09:00. **不再用「此刻」覆盖**,
+    ///   所以切走再切回来、或添加完一条接着记下一段时, 填好的时间不会被系统改写.
     /// - 结束时间: 手工记过且仍然晚于开始时间就保留, 否则从开始时间顺延一小时.
+    ///
+    /// `now` 留在签名里只是为了少改调用方, 播种规则已经和当前时刻无关.
     public static func seed(draft: DiaryDraft,
                             day: Date,
                             now: Date,
                             lastEntryEnd: Date?,
                             calendar: Calendar) -> DiaryDraft {
         var result = draft
-        let isToday = calendar.isDate(now, inSameDayAs: day)
 
-        let keepStart = isToday
-            && draft.startPinned
-            && (draft.start.map { calendar.isDate($0, inSameDayAs: day) } ?? false)
-
+        let keepStart = draft.start.map { calendar.isDate($0, inSameDayAs: day) } ?? false
         if !keepStart {
-            if isToday {
-                result.start = minutePrecision(now)
-            } else if let lastEntryEnd, calendar.isDate(lastEntryEnd, inSameDayAs: day) {
+            if let lastEntryEnd, calendar.isDate(lastEntryEnd, inSameDayAs: day) {
                 result.start = lastEntryEnd
             } else {
                 result.start = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: day) ?? day

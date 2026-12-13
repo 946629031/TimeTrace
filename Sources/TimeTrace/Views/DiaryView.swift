@@ -36,8 +36,8 @@ struct DiaryView: View {
                 .frame(height: 190)
         }
         .onAppear {
-            // 每次切进这一页重新播种：没手工记过的开始时间 = 切过来的这一刻；
-            // 点过「开始记录」的那一段则原样保留（见 DiaryDraft.startPinned）。
+            // 切进这一页只补空值: 草稿里已有的时间一律保留, 不再写「当前时刻」。
+            // 手工按「开始记录 / 记录结束」的那一端另由 startPinned / endPinned 标记。
             seedDraft()
         }
         .onChange(of: model.selectedDate) { _, _ in
@@ -121,8 +121,8 @@ struct DiaryView: View {
 
     /// 一个时间输入框 + 右侧的「此刻」按钮。
     ///
-    /// 按钮只做一件事：把点击那一刻填进对应的时间框，并把这一端标记成「用户说了算」，
-    /// 之后切页签再回来不会又被「现在」盖掉。图标从时钟变成对勾，表示这一端已经落了笔。
+    /// 按钮只做一件事：把点击那一刻填进对应的时间框，并把这一端标记成「用户说了算」。
+    /// 图标从时钟变成对勾，表示这一端已经落了笔；切页回来不会改动它。
     private func timeField(title: String,
                            value: Binding<Date>,
                            isMarked: Bool,
@@ -270,8 +270,8 @@ struct DiaryView: View {
         }
         errorText = nil
 
-        // 接着上一段往下记：下一段的开始就是这次的结束，两端都回到「未钉住」状态，
-        // 下次切页时再回到「此刻」。
+        // 接着上一段往下记：下一段的开始就是这次的结束，两端都回到「未钉住」状态；
+        // 切页不会再把这个时间改回「此刻」（见 DiaryDraftPlanner.seed）。
         var draft = model.diaryDraft
         draft.label = ""
         draft.start = end
@@ -327,7 +327,7 @@ struct DiaryView: View {
     /// 滚到焦点前一小时，让目标落在视野里而不是贴着顶边。
     ///
     /// 排序是「已有记录」优先于「开始时间」：切进本页时如果这一天已经记了几条，
-    /// 用户想先看到它们；一条都没有的话才定位到待记的这段（此刻）——
+    /// 用户想先看到它们；一条都没有的话才定位到待记的这段——
     /// 否则凌晨切进来会看到一整屏空白，误以为记录丢了。
     private var scrollAnchorID: String {
         let dayStart = UsageStatistics.dayRange(containing: model.selectedDate).start

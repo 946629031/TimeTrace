@@ -154,12 +154,26 @@ func runDiaryTests(_ t: TestHarness) {
                                calendar: calendar)
     }
 
-    t.test("草稿: 没点过开始记录时, 今天默认就是此刻") {
+    t.test("草稿: 今天也不再用此刻播种, 空草稿停在 09:00") {
         let draft = seed(DiaryDraft(), now: date(12, 14, 31))
-        t.equal(draft.start, date(12, 14, 31))
+        t.equal(draft.start, date(12, 9, 0), "不再写入切页的当前时刻")
         t.equal(draft.startPinned, false)
-        t.equal(draft.end, date(12, 15, 31), "结束顺延一小时")
+        t.equal(draft.end, date(12, 10, 0), "结束顺延一小时")
         t.equal(draft.endPinned, false)
+    }
+
+    t.test("草稿: 未钉住的开始时间切页后保留, 不被此刻覆盖") {
+        let draft = DiaryDraft(start: date(12, 10, 15), end: date(12, 11, 15))
+        let reseeded = seed(draft, now: date(12, 14, 31))
+        t.equal(reseeded.start, date(12, 10, 15), "手工填的时间不能被当前时刻盖掉")
+        t.equal(reseeded.startPinned, false, "没点过按钮就不该变成已钉住")
+        t.equal(reseeded.end, date(12, 11, 15))
+    }
+
+    t.test("草稿: 已有值优先于接续当天最后一条") {
+        let draft = DiaryDraft(start: date(12, 10, 15))
+        let reseeded = seed(draft, now: date(12, 14, 0), lastEnd: date(12, 18, 0))
+        t.equal(reseeded.start, date(12, 10, 15), "切页时草稿值比上一条结束更权威")
     }
 
     t.test("草稿: 点过开始记录后, 重新播种不会把时刻改成现在") {
@@ -216,7 +230,7 @@ func runDiaryTests(_ t: TestHarness) {
     }
 
     t.test("草稿: 顺延一小时不越过 23:59") {
-        let draft = seed(DiaryDraft(), now: date(12, 23, 40))
+        let draft = seed(DiaryDraft(start: date(12, 23, 40)), now: date(12, 23, 40))
         t.equal(draft.start, date(12, 23, 40))
         t.equal(draft.end, date(12, 23, 59), "跨零点会被判成结束早于开始")
     }
@@ -240,11 +254,11 @@ func runDiaryTests(_ t: TestHarness) {
         t.equal(draft.start, date(10, 9, 0), "别的日子的记录不接续过来")
     }
 
-    t.test("草稿: 钉住的是昨天, 今天切回来仍用此刻") {
+    t.test("草稿: 钉住的是昨天, 今天切回来不再用此刻") {
         let draft = DiaryDraft(start: date(11, 8, 0), end: date(11, 9, 0),
                                startPinned: true, endPinned: true)
         let reseeded = seed(draft, now: date(12, 14, 0))
-        t.equal(reseeded.start, date(12, 14, 0), "跨日的钉住值不作数")
+        t.equal(reseeded.start, date(12, 9, 0), "跨日的钉住值不作数, 也不写当前时刻")
         t.equal(reseeded.startPinned, false)
     }
 }
