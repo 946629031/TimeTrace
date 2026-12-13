@@ -30,6 +30,18 @@ func runDiaryTests(_ t: TestHarness) {
         t.equal(rows.first?.durationSeconds, 2 * 3600 + 18 * 60)
     }
 
+    t.test("自记: 开始等于结束的零时长记录能落库并按天取回") {
+        let db = try TimeTraceDatabase(path: ":memory:")
+        let moment = date(12, 14, 30)
+        try db.insertDiaryEntry(startAt: moment, endAt: moment, label: "当下这件事")
+
+        let day = UsageStatistics.dayRange(containing: date(12, 20, 0), calendar: calendar)
+        let rows = try db.diaryEntries(overlapping: day)
+        t.equal(rows.count, 1, "零时长也要能查到")
+        t.equal(rows.first?.durationSeconds, 0)
+        t.equal(rows.first?.label, "当下这件事")
+    }
+
     t.test("自记: 只取与当天有交集的记录") {
         let db = try TimeTraceDatabase(path: ":memory:")
         try db.insertDiaryEntry(startAt: date(11, 22, 0), endAt: date(11, 23, 0), label: "昨天")
@@ -210,6 +222,14 @@ func runDiaryTests(_ t: TestHarness) {
         t.equal(reseeded.endPinned, false)
     }
 
+    t.test("草稿: 结束等于开始时保留, 不被顺延成一小时（零时长合法）") {
+        let draft = DiaryDraft(start: date(12, 10, 0), end: date(12, 10, 0),
+                               startPinned: true, endPinned: true)
+        let reseeded = seed(draft, now: date(12, 10, 5))
+        t.equal(reseeded.end, date(12, 10, 0), "相等是用户记下的零时长, 不是输错")
+        t.equal(reseeded.endPinned, true, "仍由用户说了算")
+    }
+
     t.test("草稿: 先记结束再记开始, 结束仍晚于新开始就保留") {
         var draft = DiaryDraft(start: date(12, 2, 0), end: date(12, 3, 20),
                                startPinned: true, endPinned: true)
@@ -227,6 +247,16 @@ func runDiaryTests(_ t: TestHarness) {
         t.equal(marked.start, date(12, 3, 30))
         t.equal(marked.end, date(12, 4, 30))
         t.equal(marked.endPinned, false)
+    }
+
+    t.test("草稿: 点开始记录时, 若已记的结束恰好等于此刻则保留（同分钟点两个按钮）") {
+        let draft = DiaryDraft(start: date(12, 2, 0), end: date(12, 2, 30),
+                               startPinned: true, endPinned: true)
+        let marked = DiaryDraftPlanner.markStart(draft: draft, now: date(12, 2, 30),
+                                                 day: date(12, 0, 0), calendar: calendar)
+        t.equal(marked.start, date(12, 2, 30))
+        t.equal(marked.end, date(12, 2, 30), "抹到分钟后两端相等, 不该被重设成 +1 小时")
+        t.equal(marked.endPinned, true)
     }
 
     t.test("草稿: 顺延一小时不越过 23:59") {

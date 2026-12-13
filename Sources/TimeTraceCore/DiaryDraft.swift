@@ -6,6 +6,7 @@ import Foundation
 /// 点过之后这一端就由用户说了算, 图标从时钟变成对勾.
 /// 切页不再写入「当前时刻」: 草稿里已有的值一律保留, 只有空值才按默认规则播种
 /// （接在这一天最后一条之后, 再没有就停在 09:00）.
+/// 两端允许完全相等（记一件当下发生、没有长度的事）, 只要求开始不晚于结束.
 public struct DiaryDraft: Equatable, Sendable {
     public var start: Date?
     public var end: Date?
@@ -48,7 +49,7 @@ public enum DiaryDraftPlanner {
     /// - 开始时间: 草稿里已有且仍属于这一天的值一律保留（不管有没有点过「开始记录」）;
     ///   否则接在这一天最后一条之后、再没有就停在 09:00. **不再用「此刻」覆盖**,
     ///   所以切走再切回来、或添加完一条接着记下一段时, 填好的时间不会被系统改写.
-    /// - 结束时间: 手工记过且仍然晚于开始时间就保留, 否则从开始时间顺延一小时.
+    /// - 结束时间: 手工记过且不早于开始时间就保留（相等也算, 允许零时长）, 否则顺延一小时.
     ///
     /// `now` 留在签名里只是为了少改调用方, 播种规则已经和当前时刻无关.
     public static func seed(draft: DiaryDraft,
@@ -69,7 +70,8 @@ public enum DiaryDraftPlanner {
         }
 
         let start = result.start ?? now
-        let keepEnd = result.endPinned && (result.end.map { $0 > start } ?? false)
+        // 结束等于开始是合法的零时长, 用 >= 保留, 别顺延成一小时.
+        let keepEnd = result.endPinned && (result.end.map { $0 >= start } ?? false)
         if !keepEnd {
             result.end = min(start.addingTimeInterval(3600), dayLastMinute(of: day, calendar: calendar))
             result.endPinned = false
@@ -80,7 +82,7 @@ public enum DiaryDraftPlanner {
 
     /// 「开始记录」: 把此刻写进开始时间并钉住.
     ///
-    /// 已经记过的结束时间如果还在新的开始之后, 就留着（用户只是想修正开始时刻）;
+    /// 已经记过的结束时间只要不早于新的开始就留着（用户只是想修正开始时刻, 相等也算）;
     /// 早于新开始的旧结束已经不作数了, 重新给一小时.
     public static func markStart(draft: DiaryDraft,
                                  now: Date,
@@ -91,8 +93,8 @@ public enum DiaryDraftPlanner {
         result.start = stamp
         result.startPinned = true
 
-        if let end = result.end, end > stamp {
-            // 保留用户已经记过的结束时刻
+        if let end = result.end, end >= stamp {
+            // 保留用户已经记过的结束时刻（含与开始相等的情况）
         } else {
             result.end = min(stamp.addingTimeInterval(3600),
                              dayLastMinute(of: day, calendar: calendar))

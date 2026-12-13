@@ -207,7 +207,8 @@ struct DiaryView: View {
     private var durationPreview: String? {
         let start = combine(currentStart), end = combine(currentEnd)
         let seconds = Int(end.timeIntervalSince(start))
-        guard seconds > 0 else { return nil }
+        // 允许零时长：两端相等时给出「合计 0 秒」的反馈, 不再当成无效输入藏掉.
+        guard seconds >= 0 else { return nil }
         return "合计 \(DurationFormat.human(seconds))"
     }
 
@@ -249,8 +250,10 @@ struct DiaryView: View {
     /// 「记录结束」：把此刻写进结束时间，并钉住它。
     private func markEnd() {
         let now = minutePrecision()
-        guard now > combine(currentStart) else {
-            errorText = "结束时间要晚于开始时间：先点「开始记录」，或把开始时间调早一点。"
+        // 允许与开始相等：同一分钟内点「开始记录」再点「记录结束」就是零时长, 不该被拦下,
+        // 否则结束时间会停在 markStart 预填的 +1 小时, 平白多出一小时.
+        guard now >= combine(currentStart) else {
+            errorText = "结束时间不能早于开始时间：先点「开始记录」，或把开始时间调早一点。"
             return
         }
         var draft = model.diaryDraft

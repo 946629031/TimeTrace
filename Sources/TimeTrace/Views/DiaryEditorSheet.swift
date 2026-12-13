@@ -59,8 +59,8 @@ struct DiaryEditorSheet: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                if !isEndAfterStart {
-                    Text("结束时间要晚于开始时间")
+                if !isValidRange {
+                    Text("结束时间不能早于开始时间")
                         .font(.caption)
                         .foregroundStyle(.red)
                 }
@@ -80,7 +80,7 @@ struct DiaryEditorSheet: View {
                 Button("保存") { save() }
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent)
-                    .disabled(!isEndAfterStart)
+                    .disabled(!isValidRange)
             }
         }
         .padding(20)
@@ -97,10 +97,10 @@ struct DiaryEditorSheet: View {
         }
     }
 
-    private var isEndAfterStart: Bool { end > start }
+    private var isValidRange: Bool { end >= start }
 
     private var durationText: String {
-        guard isEndAfterStart else { return "—" }
+        guard isValidRange else { return "—" }
         return "合计 \(DurationFormat.human(Int(end.timeIntervalSince(start))))"
     }
 
