@@ -422,13 +422,14 @@ CREATE INDEX idx_diary_entry_start ON diary_entry(start_at);
 自记是**人写的事实**, 与自动采集完全分开: 不参与 `app_usage` 汇总, 也不进四类分类。
 时间轴布局在 core `DiaryStatistics.layout()`: 短事件按 `minimumVisualSeconds = 1800` 撑高,
 再用**渲染后区间**判重叠并按簇分列 (`column` / `columnCount`), 只缩窄真撞上的块。
-草稿(`DiaryDraft`) 存在 `AppModel` 里而不是视图里, 切页不丢; 「开始记录 / 记录结束」把对应
-时刻钉住 (`startPinned` / `endPinned`), 之后切页的默认时刻不再覆盖。
+草稿(`DiaryDraft`) 存在 `AppModel` 里而不是视图里, 切页不丢; 切页时 `seed` 只补空值,
+**不往开始时间写当前时刻**, 草稿里已有的一律保留; 「开始记录 / 记录结束」把点击那一刻钉住
+(`startPinned` / `endPinned`), 这两个标记现在只用于 UI 对勾和手动置位, 不再左右切页行为.
 
 ```mermaid
 flowchart LR
-    A["切换到自记页"] --> B["DiaryDraftPlanner.seed<br/>开始=此刻, 结束=+1h"]
-    C["点「开始记录」"] --> D["startPinned = true"]
+    A["切换到自记页"] --> B["DiaryDraftPlanner.seed<br/>空值才播种: 接续上一条 / 09:00"]
+    C["点「开始记录」"] --> D["startPinned = true<br/>此刻写进开始时间"]
     B --> E["表单绑定 AppModel.diaryDraft"]
     D --> E
     E --> F["添加 → diary_entry 插入"]
