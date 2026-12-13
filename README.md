@@ -6,7 +6,7 @@
 
 TimeTrace is a time tracker that runs entirely on your own Mac. It quietly records in the background which app you're using and which page you're viewing at any moment, then turns your day into a picture — so you know what you gave your time to, instead of letting it slip into a black hole.
 
-![Board view](docs/images/demo-board.png)
+![Board view](docs/images/demo-board-en.png)
 
 - **Your data stays on your disk**: no network calls, no screenshots, no reading page content, no keystroke capture.
 - **It starts when you open it**: no "start" button to press, no manual logbook; keep tracking even after you close the window.
@@ -29,7 +29,7 @@ TimeTrace is built for exactly these questions. It doesn't judge you — it just
 
 Open it and it's on. Foreground app time is recorded automatically, each segment closed the moment you switch apps; timing pauses after 180 seconds of idle, or on lock/sleep, and resumes when you're back. You don't click a thing — the day's record is already there.
 
-![Detail view](docs/images/demo-detail.png)
+![Detail view](docs/images/demo-detail-en.png)
 
 ### Records *which page*, not just "the browser was open"
 
@@ -49,7 +49,7 @@ The board view renders the day as a set of charts: total time, categorized share
 
 Some things the system can't see — you wrote in a notebook for half an hour, or had an idea on a walk. The self-log page lets you write down "what I was doing from when to when" and draws it on the same 24-hour axis, but stores and counts it separately from automatic tracking so the two never mix. Start and end can be set to the same moment, to log something that happened right now with no duration.
 
-![Self-log view](docs/images/demo-diary.png)
+![Self-log view](docs/images/demo-diary-en.png)
 
 ### Let AI help you analyze
 
@@ -57,7 +57,7 @@ Click "Export this day" and it produces a JSON file containing both the raw data
 
 Paste the analysis back in to import it — it's validated and previewed first, and only written to the database after you confirm, so your records never end up as two conflicting ledgers.
 
-![Export for AI](docs/images/demo-export.png)
+![Export for AI](docs/images/demo-export-en.png)
 
 ### A few nice touches
 
@@ -78,7 +78,7 @@ This deserves its own section, because the biggest worry about a tracker is "are
 - The entire UI and all charts are drawn locally, with no third-party SDKs and no analytics;
 - The one exception is the JSON you **export yourself** — it contains URLs and page titles, and where you send it is entirely up to you.
 
-![Settings panel](docs/images/demo-settings.png)
+![Settings panel](docs/images/demo-settings-en.png)
 
 ## Getting started
 
@@ -102,15 +102,15 @@ If Gatekeeper blocks it: `xattr -dr com.apple.quarantine TimeTrace.app`.
 
 ## Screenshot gallery
 
-![Board view](docs/images/demo-board.png)
+![Board view](docs/images/demo-board-en.png)
 
-![Detail view](docs/images/demo-detail.png)
+![Detail view](docs/images/demo-detail-en.png)
 
-![Self-log view](docs/images/demo-diary.png)
+![Self-log view](docs/images/demo-diary-en.png)
 
-![Export for AI](docs/images/demo-export.png)
+![Export for AI](docs/images/demo-export-en.png)
 
-![Settings panel](docs/images/demo-settings.png)
+![Settings panel](docs/images/demo-settings-en.png)
 
 All screenshots above use demo data.
 

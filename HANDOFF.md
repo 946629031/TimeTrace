@@ -1,6 +1,6 @@
 # HANDOFF — 收工记录
 
-更新时间: 2026-12-13 15:55 (界面双语 中文/English, v0.9.0)
+更新时间: 2026-12-13 21:05 (README 英文截图 + 演示数据脚本, 0.9.0 文档收尾)
 
 ## 当前阶段
 
@@ -42,6 +42,11 @@ Release v0.8.4 已发布(应用 zip + 扩展 zip, 含 xattr 放行说明与自�
   中英两版 board/detail/diary/settings/export 均核过, 无残留中文与裸 key;
   未验证: 真人点设置里语言选择器的即时刷新 (自动化环境点不了, 机制上靠
   objectWillChange 全树重算, 见 REPORT「未验证」节)。
+  收尾: 英文 README.md 原来共用中文截图, 现在配了英文界面截图 `docs/images/demo-*-en.png`
+  (board/detail/diary/settings/export 五张, 用 `scripts/seed-demo-data.sh` 灌的虚构数据,
+  独立临时库); 中文 README_CN.md 保留原来的 `demo-*.png`。截图技巧: 截图进程会顺手
+  录下当时的前台应用 (出现 2 秒真实应用行), 截图前把 Finder 调到前台即可 —— Finder
+  按 ADR-005 不产生记录。
 
 - **0.8.4 自记允许零时长**: 用户要求开始/结束可完全相等, 只保证 `start <= end`.
   根因: 点「开始记录」预填 +1 小时, 同分钟内点「记录结束」被严格 `now > start` 判错,
@@ -181,23 +186,12 @@ Release v0.8.4 已发布(应用 zip + 扩展 zip, 含 xattr 放行说明与自�
 ## 最近 commit
 
 ```
+(f2940d7 之上还有一篇 docs 提交: README 英文截图 + 演示数据脚本)
+f2940d7 feat(app): 界面双语 中文/English, L10n 目录表预留多语言扩展 (ADR-034)
+2ccfac2 docs: HANDOFF 记录 Release v0.8.4 已发布
+af28c9f docs(memory): 记录 v0.8.4 GitHub Release 发布过程
+f4c9ffc docs: 填入真实仓库地址
 e758189 feat(diary): 自记开始与结束允许相等, 消除残留的1小时间隔 v0.8.4
-a4b1604 fix(diary): 切页不再写入当前时刻 v0.8.3
-9cba54b fix(core): 访达改为不记录 v0.8.2
-976b327 feat(core): 相邻同应用同 URL 段写入时接续 v0.8.1
-7748532 feat(app): 导出某天给 AI 分析, 导入结果写库 v0.8.0
-0cb06ff docs: 交接与进度文档全量对齐到 v0.7.1
-bd803b3 docs(memory): 记录 v0.7.1 残留截图实例冒充正式应用的事故
-f906bce docs: v0.7.1 空态文案与截图进程自动退出
-445b2c0 fix(app): 空态说清原因, 截图进程写盘后自动退出 v0.7.1
-8e89967 docs: v0.7.0 设置面板、ADR-030 与两张截图
-db00efd feat(app): 设置面板与明细左栏排行形态 v0.7.0
-7da6d1a docs(memory): 记录 v0.6.6 短块时长的定位与取舍
-ca15676 fix(diary): 短块也显示时长, 撑高的块在提示里说明 v0.6.6
-dd28c52 feat(board): 分类环支持悬停, 扇区外移 + 环心换成该类数据 v0.6.5
-f45d7bc feat(diary): 悬停显示起止时刻, 滚动位置改为记录优先 v0.6.4
-c03da9f feat(diary): 右键支持更新到当前时间与修改起止时间 v0.6.3
-b338a58 feat(diary): 开始记录 / 记录结束 按钮, 手工时刻优先于切页默认值 v0.6.2
 ```
 
 ## 未提交变更
