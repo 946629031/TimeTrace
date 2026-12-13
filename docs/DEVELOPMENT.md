@@ -1,7 +1,7 @@
 # 时迹 TimeTrace — 开发文档
 
 > 面向开发者与接手人: 构建、测试、环境变量、数据库与目录结构。
-> 面向用户的介绍见仓库根目录的 [README.md](../README.md)。
+> 面向用户的介绍见仓库根目录的 [README.md](../README.md)(英文)或 [README_CN.md](../README_CN.md)(中文)。
 
 本地优先的 macOS 前台应用时间记录器。Phase 1 记录前台 APP 使用时长、SQLite 本地持久化、今日/历史统计、菜单栏暂停与恢复;
 Phase 2 加入 **Chrome 标签页级记录**(URL/标题/域名/时长)与网站排行;

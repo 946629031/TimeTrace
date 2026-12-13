@@ -19,10 +19,10 @@
 | Finder 不记录 | 0.8.2 | 访达/桌面不再产生 `app_usage` 行, ADR-005 已反转; 旧数据保留 |
 | 自记草稿默认时刻 | 0.8.3 | 切页不再写入当前时刻, 草稿已有值一律保留; 手动按钮不变 |
 | 自记允许零时长 | 0.8.4 | 开始/结束可完全相等, 全链路校验 `start <= end`; 消除同分钟点两按钮残留的 +1 小时 |
-| 开源 README | Unreleased | README 面向用户, 开发文档挪到 `docs/DEVELOPMENT.md`, 补 MIT LICENSE, 截图用演示数据 |
+| 开源 README | Unreleased | 英文 README.md(首页默认) + 中文 README_CN.md 双语互链, 开发文档在 `docs/DEVELOPMENT.md`, 补 MIT LICENSE, 截图用演示数据 |
 
 下一个建议: **把分析结果显示出来**（看板/明细各接一处）→ 闲置阈值可调 → CSV 导出。
-开源前还需: 用户自己确认仓库地址填进 README 的 clone 命令、决定是否正式发 Release(签名公证)。
+开源前还需: 用户自己确认仓库地址填进两份 README 的 clone 命令(`<your-repository-url>` / `<你的仓库地址>`)、决定是否正式发 Release(签名公证)。
 
 ## 最近七轮 (0.8.1 / 0.8.2 / 0.8.3 / 0.8.4)
 

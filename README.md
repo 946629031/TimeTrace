@@ -1,136 +1,138 @@
-# 时迹 TimeTrace
+# TimeTrace
 
-**一天忙下来, 却想不起来时间都花在哪了?**
+> English · [中文](README_CN.md)
 
-时迹是一个只在你自己电脑上运行的时间记录器。它安静地在后台记下你每个时段在用什么应用、看哪个网页, 然后把这一天画成一张图 —— 让你知道自己把时间交给了什么, 而不是让它悄悄流进黑洞。
+**Ever had one of those days where you were busy from morning to night, yet can't recall where the time went?**
 
-![看板页](docs/images/demo-board.png)
+TimeTrace is a time tracker that runs entirely on your own Mac. It quietly records in the background which app you're using and which page you're viewing at any moment, then turns your day into a picture — so you know what you gave your time to, instead of letting it slip into a black hole.
 
-- **数据只在你硬盘上**: 不联网、不截图、不读页面正文、不采集键鼠内容。
-- **打开就开始**: 不用点「开始」, 也不用自己记账; 关掉窗口它还在后台记。
-- **免费开源**: 没有账号、没有订阅、没有云端。
+![Board view](docs/images/demo-board.png)
 
-> 本页所有截图均为**演示数据**(虚构的应用名和 example 域名), 不含任何真实个人信息。
+- **Your data stays on your disk**: no network calls, no screenshots, no reading page content, no keystroke capture.
+- **It starts when you open it**: no "start" button to press, no manual logbook; keep tracking even after you close the window.
+- **Free and open source**: no account, no subscription, no cloud.
 
-## 如果你也有这种感觉
+> Every screenshot on this page uses **demo data** (fictional app names and `example` domains) — no real personal information.
 
-- 一天过完了, 回想起来只记得「挺忙的」, 但说不清忙了什么;
-- 明明没怎么摸鱼, 却总觉得时间在不知不觉中没了;
-- 想认真看看: 学习、工作、娱乐到底各占了多少;
-- 想把一天的数据丢给 AI, 让它帮你复盘「我这几小时到底在干嘛」。
+## Sound familiar?
 
-时迹就是为这些问题准备的。它不评判你, 只是把事实摆在你面前。
+- The day is over and all you can say is "I was busy," but not with what;
+- You barely slacked off, yet the time still seems to evaporate;
+- You want a real breakdown: how much went to study, work, and entertainment;
+- You want to hand a day's data to your AI agent and ask it to reconstruct "what I was doing, hour by hour."
 
-## 它能帮你做什么
+TimeTrace is built for exactly these questions. It doesn't judge you — it just puts the facts in front of you.
 
-### 自动记, 不用你动手
+## What it can do
 
-打开就用。前台应用的使用时长自动记录, 应用切换立刻封口上一段; 闲置超过 180 秒或锁屏、睡眠时暂停计时, 回来继续。你什么都不用点, 一天的记录就已经在那儿了。
+### Tracks automatically, no effort from you
 
-![明细页](docs/images/demo-detail.png)
+Open it and it's on. Foreground app time is recorded automatically, each segment closed the moment you switch apps; timing pauses after 180 seconds of idle, or on lock/sleep, and resumes when you're back. You don't click a thing — the day's record is already there.
 
-### 记到「在哪个网页」, 不只是「开了浏览器」
+![Detail view](docs/images/demo-detail.png)
 
-装上可选的 Chrome 扩展后, 记录会从「Chrome 两小时」细到「在哪个页面待了多久」—— URL、标题、域名、时长。网站排行按域名聚合, 每条地址都能复制或用默认浏览器打开。
+### Records *which page*, not just "the browser was open"
 
-不装扩展也能用, 只是没有网页明细; Safari、Firefox 等其他浏览器照常记应用时长。
+With the optional Chrome extension, "Chrome for two hours" becomes "how long you spent on each page" — URL, title, domain, and duration. The site ranking groups by domain, and every address can be copied or opened in your default browser.
 
-### 把一天画成一张图
+It works fine without the extension, just without page-level detail; other browsers such as Safari and Firefox still get app-level timing.
 
-看板页把这一天变成几张图: 总时长、已归类比例、Chrome 时长, 分类占比环、24 小时活跃柱、应用与站点排行、近 7 天趋势。
+### Turns your day into a picture
 
-- **四类分类**: 学习 / 工作 / 娱乐 / 未分类, 一眼看清时间去哪了;
-- **右键就能改**: 任何一条记录都能改分类, 你的手工修改优先于任何自动打标;
-- **分类不联网**: 由你或你指挥的 AI 离线打标, 应用运行时没有任何网络请求。
+The board view renders the day as a set of charts: total time, categorized share, Chrome time, a category ring, a 24-hour activity column chart, app and site rankings, and a 7-day trend.
 
-### 自己补一段, 和自动记录分开存
+- **Four categories**: study / work / entertainment / uncategorized, so you see at a glance where the time went;
+- **Right-click to change**: any record's category can be edited, and your manual edits always win over automated tags;
+- **Categorization is offline**: tagged by you or by an AI you direct, with no network requests while the app runs.
 
-有些事系统看不出来 —— 你在纸上写了半小时、散步时想了个主意。自记页让你自己记「几点到几点在做什么」, 画在同一条 24 小时轴上, 但和自动采集的数据分开存、分开算, 互不污染。开始和结束可以填成同一时刻, 记一件当下发生、没有长度的事。
+### Add your own segments, kept separate from automatic tracking
 
-![自记页](docs/images/demo-diary.png)
+Some things the system can't see — you wrote in a notebook for half an hour, or had an idea on a walk. The self-log page lets you write down "what I was doing from when to when" and draws it on the same 24-hour axis, but stores and counts it separately from automatic tracking so the two never mix. Start and end can be set to the same moment, to log something that happened right now with no duration.
 
-### 交给 AI 帮你分析
+![Self-log view](docs/images/demo-diary.png)
 
-点「导出某天数据」, 会生成一份 JSON: 里面既有当天原始数据, 也有一段写好的提示词, 说明这些是什么、要求 AI 返回什么格式。整份发给你的 agent, 它就能还原出「你几点到几点分别在干嘛」。
+### Let AI help you analyze
 
-分析结果粘回来导入, 会先校验、预览, 确认后才写进数据库 —— 不会把记录写成两套账。
+Click "Export this day" and it produces a JSON file containing both the raw data for that day and a ready-made prompt explaining what the data is and what format the AI should return. Send the whole thing to your agent and it can reconstruct "what you were doing, hour by hour."
 
-![导出给 AI](docs/images/demo-export.png)
+Paste the analysis back in to import it — it's validated and previewed first, and only written to the database after you confirm, so your records never end up as two conflicting ledgers.
 
-### 一些顺手的小设计
+![Export for AI](docs/images/demo-export.png)
 
-- 明细左栏的排行可以在「上下堆叠 / 应用网站分段切换」之间换;
-- 鼠标悬停到图表元素上有反馈, 分类环的扇区和图例双向联动;
-- 关闭主窗口后菜单栏图标常驻, 记录不中断;
-- 相邻的同应用、同网址记录会在写入时接续, 不会被切换抖动拆成好几行;
-- 访达 / 桌面停留不计时, 不把整理文件算成「用了某个应用」。
+### A few nice touches
 
-## 你的数据, 只属于你
+- The ranking panel in the detail view switches between stacked and tabbed layouts;
+- Hovering over chart elements gives feedback, and the category ring's slices and legend highlight each other;
+- Closing the main window leaves a menu bar icon, so tracking continues;
+- Adjacent records of the same app and URL are merged on write, so switching jitter doesn't split one session into several rows;
+- Time spent in Finder / on the desktop isn't counted, so tidying files isn't logged as "using an app."
 
-这一点值得单独说, 因为记录类工具最大的顾虑就是「你在监视我吗」。
+## Your data belongs to you
 
-- 数据文件就是你硬盘上的一个 SQLite 库, 路径固定、可随时查看或删除;
-- 不联网、不上传、不截图、不读取网页正文、不采集键盘输入内容;
-- Chrome 扩展只申请 `tabs` / `nativeMessaging` / `storage` 权限, 不碰历史记录、Cookie 或网络请求;
-- 界面和图表全部本地绘制, 没有第三方 SDK, 没有埋点;
-- 唯一例外是你**主动导出**的那份 JSON —— 它含 URL 和页面标题, 发给谁、传到哪完全由你决定。
+This deserves its own section, because the biggest worry about a tracker is "are you watching me?"
 
-![设置面板](docs/images/demo-settings.png)
+- The data file is a single SQLite database on your disk, at a fixed path you can inspect or delete at any time;
+- No network, no uploads, no screenshots, no reading page content, no capturing keystrokes;
+- The Chrome extension asks only for `tabs` / `nativeMessaging` / `storage` — it never touches history, cookies, or web requests;
+- The entire UI and all charts are drawn locally, with no third-party SDKs and no analytics;
+- The one exception is the JSON you **export yourself** — it contains URLs and page titles, and where you send it is entirely up to you.
 
-## 开始使用
+![Settings panel](docs/images/demo-settings.png)
 
-需要 macOS 14.0+ 和 Command Line Tools(无需 Xcode)。
+## Getting started
 
-```bash
-git clone <你的仓库地址> && cd TimeTrace-时迹
-./build.sh                      # 构建并安装到 /Applications
-open -a "时迹"                   # 启动
-```
-
-三步就结束了。想记录具体网页, 再花一分钟装 Chrome 扩展:
+Requires macOS 14.0+ and Command Line Tools (no Xcode needed).
 
 ```bash
-./install-host.sh               # 写入本机 Chrome 扩展通信配置
+git clone <your-repository-url> && cd TimeTrace-时迹
+./build.sh                      # build and install to /Applications
+open -a "TimeTrace"             # launch
 ```
 
-然后在 Chrome 的 `chrome://extensions` 打开开发者模式,「加载已解压的扩展程序」选中仓库里的 `chrome-extension/` 目录, 完全退出 Chrome 再打开即可。详细排错见 [chrome-extension/README.md](chrome-extension/README.md)。
+That's it — three steps. To record specific web pages, spend one more minute installing the Chrome extension:
 
-如果被 Gatekeeper 拦下: `xattr -dr com.apple.quarantine TimeTrace.app`。
+```bash
+./install-host.sh               # register the local Chrome extension messaging config
+```
 
-## 截图画廊
+Then enable Developer mode at `chrome://extensions`, choose "Load unpacked" and select the `chrome-extension/` directory in the repo, then fully quit and reopen Chrome. See [chrome-extension/README.md](chrome-extension/README.md) for troubleshooting.
 
-![看板页](docs/images/demo-board.png)
+If Gatekeeper blocks it: `xattr -dr com.apple.quarantine TimeTrace.app`.
 
-![明细页](docs/images/demo-detail.png)
+## Screenshot gallery
 
-![自记页](docs/images/demo-diary.png)
+![Board view](docs/images/demo-board.png)
 
-![导出给 AI](docs/images/demo-export.png)
+![Detail view](docs/images/demo-detail.png)
 
-![设置面板](docs/images/demo-settings.png)
+![Self-log view](docs/images/demo-diary.png)
 
-以上均为演示数据。
+![Export for AI](docs/images/demo-export.png)
 
-## 已知限制
+![Settings panel](docs/images/demo-settings.png)
 
-诚实说明, 免得你装了才发现不合适:
+All screenshots above use demo data.
 
-- 目前是 **macOS 应用**, 且部署目标 14.0+;
-- 网页级记录**只支持 Chrome**, 其他浏览器只记到应用层级; 标签页时长只在 Chrome 前台且不闲置时累加;
-- ad-hoc 签名、未做公证, 别人下载后需要自行签名或用 `xattr` 放行;
-- 分类不自动完成 —— 需要你或你指挥的 AI 离线打标, 未打标的算「未分类」;
-- 导入的 AI 分析结果目前**只存库、不显示**在看板或明细上, 展示还在开发中;
-- 设置目前只有一项(明细左栏排行形态), 闲置阈值暂固定 180 秒;
-- 自记和数据采集是两套账, 没有并排对账视图, 也不支持跨零点的自记。
+## Known limitations
 
-## 参与开发
+Stated honestly, so you don't install it only to find it's not for you:
 
-架构、状态机、数据库 schema 与取舍记录都在项目文档里:
+- It's a **macOS app**, deployment target 14.0+;
+- Page-level tracking is **Chrome only** — other browsers are tracked at the app level; tab time accumulates only while Chrome is in the foreground and you're not idle;
+- Ad-hoc signed and not notarized, so others will need to sign it themselves or allow it with `xattr` after downloading;
+- Categories aren't automatic — they need you, or an AI you direct, to tag them offline; untagged time counts as "uncategorized";
+- Imported AI analysis is currently **stored but not displayed** on the board or detail view — the UI for it is still in progress;
+- There's one setting for now (the detail ranking layout), and the idle threshold is fixed at 180 seconds;
+- Self-logs and automatic tracking are two separate ledgers, with no side-by-side reconciliation view and no support for self-logs crossing midnight.
 
-- [开发文档](docs/DEVELOPMENT.md): 构建、测试、环境变量、目录结构、数据格式
-- [架构设计](docs/design.md) · [决策记录](DECISIONS.md) · [变更日志](CHANGELOG.md)
-- 自测: `./test.sh`(118 个用例, 无需 Xcode)
+## Contributing
 
-## 许可证
+The architecture, state machines, database schema, and design trade-offs are all in the project docs:
 
-MIT —— 详见 [LICENSE](LICENSE)。
+- [Development guide](docs/DEVELOPMENT.md): build, test, environment variables, directory layout, data format
+- [Design](docs/design.md) · [Decision records](DECISIONS.md) · [Changelog](CHANGELOG.md)
+- Self-tests: `./test.sh` (121 cases, no Xcode required)
+
+## License
+
+MIT — see [LICENSE](LICENSE).

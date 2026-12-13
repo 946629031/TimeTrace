@@ -4,7 +4,8 @@
 
 ## 1. 必读顺序
 
-1. `README.md` — 面向用户的产品介绍; `docs/DEVELOPMENT.md` — 构建/运行/测试/数据在哪。
+1. `README.md` — 面向用户的产品介绍(英文, GitHub 首页默认显示); `README_CN.md` — 同一份介绍的中文版;
+   `docs/DEVELOPMENT.md` — 构建/运行/测试/数据在哪。改用户介绍时**两份 README 要同步改**, 头部互链不要删。
 2. `docs/design.md` — 架构、两个状态机、数据库、关键时序。
 3. `DECISIONS.md` — 为什么这么设计（别重复踩坑）。
 4. `HANDOFF.md` — 上一班做到哪、还没做什么。
@@ -111,8 +112,9 @@ open -a "时迹"    # 运行安装副本；open TimeTrace.app 跑项目内副本
 - 用户可见变化：写 `CHANGELOG.md`；功能块做完后往 `REPORT.md` 追加一节（做了什么 / 怎么验的 / 还没验什么）。
 - 任务状态变化：勾选 `TASKS.md`，必要时调整 `ROADMAP.md`。
 - 改动构建方式/测试方式: 同步 `docs/DEVELOPMENT.md` 与 `AGENTS.md`。
-- `README.md` 面向 GitHub 访客: 痛点 → 功能 → 隐私 → 上手 → 限制, 不写 Phase / ADR / 环境变量表,
-  截图只用造出来的演示数据 (独立临时库 + 独立 socket), 不放真实使用记录。
+- `README.md`(英文)与 `README_CN.md`(中文)面向 GitHub 访客: 痛点 → 功能 → 隐私 → 上手 → 限制,
+  不写 Phase / ADR / 环境变量表, 截图只用造出来的演示数据 (独立临时库 + 独立 socket), 不放真实使用记录。
+  两者内容逐节对应, 改一处就要同步另一处, 头部语言互链保留。
 
 ## 6. 提交规范
 
