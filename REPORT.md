@@ -545,3 +545,46 @@ Phase 3 前五项达成：能回答「今天学习/工作/娱乐各多久」（�
 - 空草稿第一次进自记页看到 09:00 (或当天最后一条的结束), 不再是当下时刻;
   想记此刻要自己点一次「开始记录」。
 - 草稿仍只有一份, 按日期分开存未做: 今天填一半去看昨天, 今天那份仍会被昨天的播种值盖掉。
+
+## P3-13. 自记允许零时长 (v0.8.4)
+
+### 问题
+
+用户要求自记的开始时间与结束时间可以完全相等, 只保证 `start <= end`. 复现路径: 点「开始记录」
+时 `markStart` 把 start 设为此刻、end 预填 +1 小时; 紧接着在同一分钟内点「记录结束」,
+`DiaryView.markEnd` 的守卫是 `now > combine(currentStart)` (严格晚于), 但两次点击的时间
+都被 `minutePrecision` 抹到同一分钟, `now == start` 被判为错, 结束时间就停在预填的 +1 小时
+—— 这就是用户看到的「明明点了两下, 却凭空多出一小时间隔」。
+
+### 方案
+
+把「结束严格晚于开始」(`>`) 全链路放宽成「不早于」(`>=`), 七处校验同口径:
+
+| 层 | 位置 | 改动 |
+| --- | --- | --- |
+| core | `DiaryDraftPlanner.seed` 的 `keepEnd` | 相等也算用户记下的结束, 不再顺延一小时 |
+| core | `DiaryDraftPlanner.markStart` | 已记的结束等于此刻时保留, 不重设 +1 小时 |
+| app | `DiaryView.markEnd` | `>=` 放行, 文案改「不能早于」 |
+| app | `DiaryView.durationPreview` | 相等时显示「合计 0 秒」而不是隐藏 |
+| app | `DiaryEditorSheet.isValidRange` | `>=`, 保存按钮在相等时可用 |
+| app | `AppModel.addDiaryEntry` / `updateDiaryEntry` | `>=`, 文案统一 |
+| app | `AppModel.extendDiaryEntryToNow` | `>=`, 此刻等于开始时也能延 (成零时长) |
+
+零时长与自动采集的 `<1s` 丢弃规则无关 (那条只作用于 `app_usage`), 照常落库;
+`diaryEntries(overlapping:)` 的 `start_at < rangeEnd AND end_at > rangeStart` 对相等仍成立,
+`DiaryStatistics.layout` 按 `minimumVisualSeconds = 1800` 撑到可视高度, 列表与时间轴都显示。
+
+### 验证
+
+| 项目 | 结果 |
+| --- | --- |
+| 全量自测 | **121 / 121** (新增 3 条: 相等结束在 seed 中保留 / 同分钟点两按钮 markStart 保留零时长 / 零时长落库并按天取回) |
+| 构建安装 | 0.8.3 → 0.8.4, SIGTERM 后先确认 pid 11482 消失再启动, 一次成功 |
+| 运行状态 | pid 70172 连真实库, 版本 0.8.4, 心跳从 06:57:39 推进到 06:58:00 |
+
+### 未验证 / 取舍
+
+- app 层三处校验 (markEnd / EditorSheet / AppModel) 自测执行器只依赖 `TimeTraceCore`,
+  测不到, 靠编译通过 + 逐处人工核对; core 的可测逻辑已用用例钉死。
+- 字段语义仍是「允许零时长自记」, 不是把 +1 小时的占位默认值改成 0: 占位保留,
+  用户点「记录结束」即可覆盖成相等。

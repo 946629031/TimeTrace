@@ -425,6 +425,10 @@ CREATE INDEX idx_diary_entry_start ON diary_entry(start_at);
 草稿(`DiaryDraft`) 存在 `AppModel` 里而不是视图里, 切页不丢; 切页时 `seed` 只补空值,
 **不往开始时间写当前时刻**, 草稿里已有的一律保留; 「开始记录 / 记录结束」把点击那一刻钉住
 (`startPinned` / `endPinned`), 这两个标记现在只用于 UI 对勾和手动置位, 不再左右切页行为.
+开始与结束**允许相等**(零时长), 全链路只校验 `start <= end`: `seed` / `markStart` 遇到相等的
+结束会原样保留而不是顺延一小时, `markEnd`、编辑弹窗、`AppModel` 的写库校验同口径.
+这样同分钟内点「开始记录」再点「记录结束」得到的是零时长, 不会残留 +1 小时的预填值.
+零时长照常落库并按天取回 (`DiaryStatistics.layout` 会按 `minimumVisualSeconds` 撑到可视高度).
 
 ```mermaid
 flowchart LR
