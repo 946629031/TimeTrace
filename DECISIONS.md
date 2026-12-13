@@ -811,3 +811,40 @@ socket 文件需要在启动时 `unlink` 后重建(已实现)。
 - 旧库那 21 处重复仍然是两行; 要清理得另做迁移, 并先定空隙与对账口径.
 - 不能再从 app_usage 行数反推采集次数; 对账与导出读的是合并后的行.
 - 那几秒未知时间被算成了使用时长; 只在 ≤10 秒的窗口里启用, 影响有限.
+
+## ADR-034: 界面双语 (中文/English), 自建 L10n 目录表, 预留多语言扩展
+
+**背景**: 用户要求设置里加语言选项, 先支持英语, 且明确"以后要能加西语/日语"。
+项目没有 Xcode, SwiftUI 的 String Catalog / `.strings` 流程不可用 (SwiftPM 裸构建
+不产 `.lproj`, `NSLocalizedString` 无从落地)。
+
+**决策**:
+
+- **自建 key 目录表**, 放在 core (`TimeTraceCore/L10n.swift` + `L10nTableZh/En.swift`,
+  只依赖 Foundation, 自测可直接跑): `L("key", args...)` 取词, 占位符用 printf 风格
+  (`%@` / `%d` / `%02d`), 参数顺序不一致时用 `%1$@` 重排。
+- **扩展一门语言只做三件事**: `AppLanguage` 加枚举值 (rawValue 用 BCP-47 小写码,
+  兼作持久化契约与系统语言前缀匹配) → 新建一份 `L10nTable` 字典 (key 与 zh 完全一致)
+  → `L10n.tables` 注册一行。调用点一个不改。自测 `runLocalizationTests` 逼着做齐
+  (枚举 case 与表数量一致、zh/en key 集合一致、值非空)。
+- **回落链**: 当前语言 → 中文 → key 本身。新语言可以先翻一半, 缺条目暂时显示中文,
+  不露裸 key; zh 是第一语言, 所有 key 必须在 zh 表齐全。
+- **语言是偏好不是数据**: 走 ADR-030 固定套路 —— 枚举与读写进 `SettingsStore`
+  (key `appLanguage`, 未设置时跟随 `Locale.preferredLanguages`), `AppSettings` 补
+  `@Published language` 并在 `didSet` 落盘 + 拨 `L10n.language`。不加 schema 迁移。
+- **切换即时生效的传播路径**: SwiftUI 树靠 MainView/SettingsView 观察同一个
+  `AppSettings` 对象 (语言变化 → objectWillChange → 整树重算 body);
+  菜单栏 NSMenu 把全部 item 留成属性, `refresh()` (2 秒定时器) 直接改标题, 不重建菜单;
+  窗口标题由 AppDelegate 用 Combine sink `$language` 更新。
+- **日期随语言走**: 写死 `zh_CN` 的 formatter 一律改成 `L10n.dateLocale`,
+  dateFormat 用 key (`date.format.long` / `date.format.weekday`)。
+- **范围边界**: UI 文案、弹窗、菜单栏、右键菜单、通知性错误、导入示例内容全部双语;
+  日志 (开发者向) 保持中文; **导出给 AI 的提示词保持中文** —— 它是 ADR-032 的契约,
+  翻译等于改契约 (要动 `formatVersion` 与解析器联动), 与界面语言无关。
+
+**代价**:
+
+- 两份 260 行字典要人工保持同步, 靠 key 集合一致性测试兜底, 语义漂移测不出来。
+- key 是裸字符串, 拼错只在运行时露 key 本身 (测试只覆盖表内完整性, 不覆盖调用点)。
+- `L10n.language` 是全局可变状态; 单线程 UI 与自测没问题, 未来若做多线程取词要回头加锁。
+- 没有复数/性别等语法处理 (中英都够用, 加屈折语种时需引入变体机制)。

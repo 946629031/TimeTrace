@@ -12,9 +12,15 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     private let statusItem: NSStatusItem
     private let menu = NSMenu()
-    private let summaryItem = NSMenuItem(title: "今日 0 分", action: nil, keyEquivalent: "")
-    private let stateItem = NSMenuItem(title: "运行中", action: nil, keyEquivalent: "")
-    private let toggleItem = NSMenuItem(title: "暂停记录", action: nil, keyEquivalent: "")
+    private let summaryItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let stateItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let toggleItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    // 静态项也留引用: 语言切换时不重建菜单, refresh() 直接改标题 (ADR-034)。
+    private let openItem = NSMenuItem(title: "", action: nil, keyEquivalent: "o")
+    private let settingsItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let exportItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let importItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let quitItem = NSMenuItem(title: "", action: nil, keyEquivalent: "q")
 
     init(model: AppModel,
          showWindow: @escaping () -> Void,
@@ -28,10 +34,9 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         super.init()
 
         if let button = statusItem.button {
-            let image = NSImage(systemSymbolName: "hourglass", accessibilityDescription: "时迹")
+            let image = NSImage(systemSymbolName: "hourglass", accessibilityDescription: L("menu.accessibility"))
             image?.isTemplate = true
             button.image = image
-            button.toolTip = "时迹 TimeTrace"
         }
 
         menu.autoenablesItems = false
@@ -39,7 +44,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         statusItem.menu = menu
         refresh()
 
-        // 独立 2 秒刷新，和主窗口互不依赖。
+        // 独立 2 秒刷新，和主窗口互不依赖。语言切换后最迟 2 秒也会换到新语言。
         let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.refresh()
@@ -56,19 +61,15 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         toggleItem.target = self
         toggleItem.action = #selector(togglePause)
 
-        let openItem = NSMenuItem(title: "打开主窗口", action: #selector(openWindow), keyEquivalent: "o")
+        openItem.action = #selector(openWindow)
         openItem.target = self
-
-        let settingsItem = NSMenuItem(title: "设置…", action: #selector(openSettings), keyEquivalent: "")
+        settingsItem.action = #selector(openSettings)
         settingsItem.target = self
-
-        let exportItem = NSMenuItem(title: "导出某天数据…", action: #selector(exportDay), keyEquivalent: "")
+        exportItem.action = #selector(exportDay)
         exportItem.target = self
-
-        let importItem = NSMenuItem(title: "导入分析结果…", action: #selector(importAnalysis), keyEquivalent: "")
+        importItem.action = #selector(importAnalysis)
         importItem.target = self
-
-        let quitItem = NSMenuItem(title: "退出时迹", action: #selector(quitApp), keyEquivalent: "q")
+        quitItem.action = #selector(quitApp)
         quitItem.target = self
 
         menu.addItem(summaryItem)
@@ -85,14 +86,21 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     func refresh() {
-        summaryItem.title = "今日 \(DurationFormat.human(model.todaySeconds))"
+        summaryItem.title = L("menu.summaryToday", DurationFormat.human(model.todaySeconds))
         var state = model.status.displayName
         if let app = model.currentAppName, model.status == .running {
             state += " · \(app)"
         }
-        stateItem.title = "状态：\(state)"
-        toggleItem.title = model.isPaused ? "恢复记录" : "暂停记录"
-        statusItem.button?.toolTip = "时迹 · 今日 \(DurationFormat.compact(model.todaySeconds)) · \(state)"
+        stateItem.title = L("menu.status", state)
+        toggleItem.title = model.isPaused ? L("header.resume") : L("header.pause")
+        openItem.title = L("menu.openWindow")
+        settingsItem.title = L("common.settings") + "…"
+        exportItem.title = L("menu.exportDay")
+        importItem.title = L("menu.importAnalysis")
+        quitItem.title = L("menu.quit")
+        if let button = statusItem.button {
+            button.toolTip = L("menu.tooltipDetail", DurationFormat.compact(model.todaySeconds), state)
+        }
     }
 
     @objc private func togglePause() {

@@ -588,3 +588,39 @@ Phase 3 前五项达成：能回答「今天学习/工作/娱乐各多久」（�
   测不到, 靠编译通过 + 逐处人工核对; core 的可测逻辑已用用例钉死。
 - 字段语义仍是「允许零时长自记」, 不是把 +1 小时的占位默认值改成 0: 占位保留,
   用户点「记录结束」即可覆盖成相等。
+
+## P3-14. 界面双语: 中文 / English (v0.9.0, ADR-034)
+
+### 做了什么
+
+- 设置面板新增「通用 → 语言」: 分段选择器 **中文 / English** (选项永远用母语写),
+  改动即时生效, 偏好存 `UserDefaults` (`appLanguage`, 未设置时跟随系统语言)。
+- 全部 UI 文案收进 core 的 key 目录表: `TimeTraceCore/L10n.swift` (取词 `L("key", args...)`,
+  回落链 当前语言 → 中文 → key) + `L10nTableZh.swift` / `L10nTableEn.swift` (zh/en
+  各约 260 条, key 一一对应)。覆盖: 三页签/看板/明细/自记/导入导出弹窗/右键菜单/菜单栏/
+  窗口标题/错误提示/时长与日期格式。设计预留多语言: 加西语/日语 = 枚举值 + 字典 + 注册一行,
+  调用点零改动。
+- 切换传播: SwiftUI 靠 MainView/SettingsView 观察同一 `AppSettings`; 菜单栏 NSMenu
+  的全部 item 留引用, 2 秒 `refresh()` 改标题 (不重建菜单); 窗口标题走 AppDelegate 的
+  Combine sink; 写死 `zh_CN` 的 DateFormatter 全部改 `L10n.dateLocale`。
+- 明确不翻译: 日志 (开发者向); 导出给 AI 的提示词 (ADR-032 契约, 改它要动 formatVersion
+  与解析器联动); 数据库里存的数据值 (应用名、URL、自记内容) 本来就不该随界面语言变。
+
+### 怎么验的
+
+| 项目 | 结果 |
+| --- | --- |
+| 全量自测 | **128 / 128** (新增 7 条 runLocalizationTests: 表注册完整 / zh-en key 一致 / 取词 / 带参展开 / 裸 key 兜底 / DurationFormat 双语 / 语言偏好读写与脏值回落) |
+| 构建 | `./build.sh` 成功, 已装 /Applications/时迹.app |
+| 英文界面 | 快照进程 (`defaults write ... appLanguage en` + 临时库): board / detail / diary / settings / export 五张英文截图逐张核对, 无残留中文、无裸 key; 语言选择器中文选中态正确 |
+| 中文界面 | 同法核 board: 与 0.8.4 一致 (系统 zh-Hans-CN, 默认跟随系统即中文, 老用户无感) |
+| 偏好 | 快照后删除 `appLanguage` key, 回落跟随系统 |
+
+### 未验证 / 取舍
+
+- **真人点设置里的语言选择器的即时刷新未验证**: 自动化环境产生不了真实点击。机制上
+  语言变化走 `AppSettings.objectWillChange` 让整棵 SwiftUI 树重算 body, 截图进程冷启动
+  两种语言都渲染正确; 菜单栏最迟 2 秒 (refresh 定时器) 跟上。建议下次启动真人切一次确认。
+- key 是裸字符串, 调用点拼错只能在运行时看到 key 本身 (自测只保证表内完整, 不覆盖调用点);
+  快照验收是目前的兜底。
+- 英文文案是一笔写就, 没有母语者校对。

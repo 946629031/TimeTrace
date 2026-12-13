@@ -32,15 +32,15 @@ struct BoardView: View {
     private var topRow: some View {
         HStack(alignment: .top, spacing: 12) {
             HStack(spacing: 8) {
-                metricCard(title: "总时长",
+                metricCard(title: L("board.total"),
                            value: DurationFormat.human(model.summary.totalSeconds),
-                           note: "\(model.summary.segments.count) 段记录")
-                metricCard(title: "已归类",
+                           note: L("board.segmentCount", model.summary.segments.count))
+                metricCard(title: L("common.classified"),
                            value: classifiedPercent,
-                           note: "还剩 \(DurationFormat.human(model.categorySummary.seconds(in: .unknown)))")
+                           note: L("board.classifiedLeft", DurationFormat.human(model.categorySummary.seconds(in: .unknown))))
                 metricCard(title: "Chrome",
                            value: DurationFormat.human(model.pageSummary.chromeSeconds),
-                           note: "\(model.pageSummary.domains.count) 个站点")
+                           note: L("board.siteCount", model.pageSummary.domains.count))
             }
             categoryCard
                 .frame(width: 300)
@@ -127,7 +127,7 @@ struct BoardView: View {
         }
         .pointerOnHover()
         .help(hoveredCategory.map { "\($0.displayName) \(DurationFormat.human(model.categorySummary.seconds(in: $0)))" }
-              ?? "把鼠标放到某一段上, 看这一类占了多少")
+              ?? L("board.ringHelp"))
     }
 
     /// 中心文案: 平时是当天总量, 悬停时换成那一类自己的时长和名字.
@@ -146,7 +146,7 @@ struct BoardView: View {
                 Text(shortTotal)
                     .font(.system(size: 16, weight: .semibold, design: .rounded))
                     .monospacedDigit()
-                Text("已记录")
+                Text(L("common.recorded"))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
@@ -235,14 +235,14 @@ struct BoardView: View {
     private var hoursCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("24 小时")
+                Text(L("board.hours24"))
                     .font(.subheadline.weight(.medium))
-                Text("按整点活跃时长")
+                Text(L("board.hours24Note"))
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                 Spacer()
                 if let peak = model.boardHourly.max(by: { $0.seconds < $1.seconds }), peak.seconds > 0 {
-                    Text("集中在 \(peak.hour) 点")
+                    Text(L("board.peakHour", peak.hour))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -279,10 +279,10 @@ struct BoardView: View {
 
     private var appsCard: some View {
         VStack(alignment: .leading, spacing: 9) {
-            cardHeader("应用", trailing: "按分类着色")
+            cardHeader(L("ranking.apps"), trailing: L("board.appsNote"))
 
             if model.summary.apps.isEmpty {
-                emptyHint("这一天还没有记录")
+                emptyHint(L("summary.noRecordsDay"))
             } else {
                 let peak = max(1, model.summary.apps.first?.seconds ?? 1)
                 ForEach(model.summary.apps.prefix(6)) { app in
@@ -303,12 +303,12 @@ struct BoardView: View {
 
     private var sitesCard: some View {
         VStack(alignment: .leading, spacing: 9) {
-            cardHeader("站点", trailing: "Chrome 内")
+            cardHeader(L("board.sites"), trailing: L("board.sitesNote"))
 
             if model.pageSummary.domains.isEmpty {
                 emptyHint(model.pageSummary.chromeSeconds > 0
-                          ? "没有网站明细（扩展未上报或只访问了非网页页面）"
-                          : "这一天还没有标签页记录")
+                          ? L("summary.sitesEmpty")
+                          : L("summary.sitesEmptyDay"))
             } else {
                 let peak = max(1, model.pageSummary.domains.first?.seconds ?? 1)
                 ForEach(model.pageSummary.domains.prefix(6)) { site in
@@ -349,14 +349,14 @@ struct BoardView: View {
     private var weekCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("近 7 天")
+                Text(L("board.week"))
                     .font(.subheadline.weight(.medium))
-                Text("以所选日结束")
+                Text(L("board.weekNote"))
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                 Spacer()
                 if let best = model.boardWeek.max(by: { $0.seconds < $1.seconds }), best.seconds > 0 {
-                    Text("最多 \(Self.weekdayLabel(best.day)) \(DurationFormat.human(best.seconds))")
+                    Text(L("board.weekBest", Self.weekdayLabel(best.day), DurationFormat.human(best.seconds)))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -385,15 +385,15 @@ struct BoardView: View {
 
     static func weekdayLabel(_ date: Date) -> String {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.locale = L10n.dateLocale
         formatter.dateFormat = "M/d"
         return formatter.string(from: date)
     }
 
     static func dayLabel(_ date: Date) -> String {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.dateFormat = "M 月 d 日 EEEE"
+        formatter.locale = L10n.dateLocale
+        formatter.dateFormat = L("date.format.weekday")
         return formatter.string(from: date)
     }
 }
@@ -502,7 +502,7 @@ private struct WeekBar: View {
         .pointerOnHover()
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.12), value: hovering)
-        .help("\(BoardView.dayLabel(bucket.day)) · \(DurationFormat.human(bucket.seconds)) · 点击查看")
+        .help(L("board.barHelp", BoardView.dayLabel(bucket.day), DurationFormat.human(bucket.seconds)))
     }
 
     private var fillOpacity: Double {

@@ -16,7 +16,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             backing: .buffered,
             defer: false
         )
-        window.title = "设置"
+        window.title = L("window.settings")
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: SettingsView(settings: settings))
         super.init(window: window)

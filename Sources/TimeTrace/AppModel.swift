@@ -75,9 +75,10 @@ final class AppModel: ObservableObject {
     }
 
     var selectedDayTitle: String {
-        if isViewingToday { return "今天" }
+        if isViewingToday { return L("common.today") }
         let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy 年 M 月 d 日"
+        formatter.locale = L10n.dateLocale
+        formatter.dateFormat = L("date.format.long")
         formatter.timeZone = .current
         return formatter.string(from: selectedDate)
     }
@@ -161,7 +162,7 @@ final class AppModel: ObservableObject {
             todaySeconds = UsageStatistics.summary(records: todayRecords, range: todayRange, now: now).totalSeconds
             loadError = nil
         } catch {
-            loadError = "读取数据库失败：\(error)"
+            loadError = L("error.dbRead", "\(error)")
         }
 
         status = engine.status
@@ -177,18 +178,18 @@ final class AppModel: ObservableObject {
         diaryEntries.reduce(0) { $0 + $1.durationSeconds }
     }
 
-    /// 添加一条自记。返回 nil 表示成功，否则是给用户看的中文错误。
+    /// 添加一条自记。返回 nil 表示成功，否则是给用户看的错误提示。
     @discardableResult
     func addDiaryEntry(start: Date, end: Date, label: String) -> String? {
         let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return "写点内容再添加" }
-        guard end >= start else { return "结束时间不能早于开始时间" }
+        guard !trimmed.isEmpty else { return L("error.diary.writeSomethingAdd") }
+        guard end >= start else { return L("error.diary.endBeforeStart") }
         do {
             try database.insertDiaryEntry(startAt: start, endAt: end, label: trimmed)
             refresh()
             return nil
         } catch {
-            return "保存失败：\(error)"
+            return L("error.diary.save", "\(error)")
         }
     }
 
@@ -197,22 +198,22 @@ final class AppModel: ObservableObject {
             try database.deleteDiaryEntry(id: id)
             refresh()
         } catch {
-            loadError = "删除自记失败：\(error)"
+            loadError = L("error.diary.delete", "\(error)")
         }
     }
 
-    /// 改一条已有的自记。返回 nil 表示成功，否则是给用户看的中文错误。
+    /// 改一条已有的自记。返回 nil 表示成功，否则是给用户看的错误提示。
     @discardableResult
     func updateDiaryEntry(id: Int64, start: Date, end: Date, label: String) -> String? {
         let trimmed = label.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return "写点内容再保存" }
-        guard end >= start else { return "结束时间不能早于开始时间" }
+        guard !trimmed.isEmpty else { return L("error.diary.writeSomethingSave") }
+        guard end >= start else { return L("error.diary.endBeforeStart") }
         do {
             try database.updateDiaryEntry(id: id, startAt: start, endAt: end, label: trimmed)
             refresh()
             return nil
         } catch {
-            return "保存失败：\(error)"
+            return L("error.diary.save", "\(error)")
         }
     }
 
@@ -220,13 +221,13 @@ final class AppModel: ObservableObject {
     @discardableResult
     func extendDiaryEntryToNow(id: Int64) -> String? {
         guard let entry = diaryEntries.first(where: { $0.id == id }) else {
-            return "这条自记已经不在了"
+            return L("error.diary.gone")
         }
         let now = DiaryDraftPlanner.minutePrecision(Date())
         guard now >= entry.startAt else {
-            return "现在还没到这条的开始时间（\(DiaryDraftPlanner.minutePrecision(entry.startAt).formatted(date: .omitted, time: .shortened))），没法往后延。"
+            return L("error.diary.notYetStart", DiaryTimeFormat.hhmm(DiaryDraftPlanner.minutePrecision(entry.startAt)))
         }
-        guard now != entry.endAt else { return "结束时间已经是现在了" }
+        guard now != entry.endAt else { return L("error.diary.alreadyNow") }
         return updateDiaryEntry(id: id, start: entry.startAt, end: now, label: entry.label)
     }
 
@@ -256,7 +257,7 @@ final class AppModel: ObservableObject {
         )
     }
 
-    /// 把解析好的分析结果写库。返回 nil 表示成功，否则是给用户看的中文错误。
+    /// 把解析好的分析结果写库。返回 nil 表示成功，否则是给用户看的错误提示。
     @discardableResult
     func importAnalysis(_ preview: AnalysisImportPreview, source: String, rawText: String) -> String? {
         do {
@@ -268,7 +269,7 @@ final class AppModel: ObservableObject {
                                            intervals: preview.intervals)
             return nil
         } catch {
-            return "写入数据库失败：\(error)"
+            return L("error.import.db", "\(error)")
         }
     }
 
@@ -303,7 +304,7 @@ final class AppModel: ObservableObject {
             try database.setPageCategory(urlKey: urlKey, category: category, source: CategorySource.user)
             refresh()
         } catch {
-            loadError = "写入分类失败：\(error)"
+            loadError = L("error.categoryWrite", "\(error)")
         }
     }
 
@@ -320,7 +321,7 @@ final class AppModel: ObservableObject {
             try database.setAppCategory(appKey: appKey, category: category, source: CategorySource.user)
             refresh()
         } catch {
-            loadError = "写入分类失败：\(error)"
+            loadError = L("error.categoryWrite", "\(error)")
         }
     }
 
@@ -342,7 +343,7 @@ final class AppModel: ObservableObject {
     func categoryTarget(for row: UsageSegmentRow) -> CategoryTarget {
         if Self.isChromeRow(row) {
             guard let page = dominantPage(for: row) else {
-                return .unavailable("该段没有标签页数据（扩展未上报），分不了类")
+                return .unavailable(L("category.unavailable.noTabData"))
             }
             let title = page.title?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return .page(urlKey: page.urlKey, label: title.isEmpty ? page.domain : title)
@@ -362,7 +363,7 @@ final class AppModel: ObservableObject {
     /// 「按应用」列表里的一行：Chrome 不能按应用分类（同浏览器里学习/娱乐混在一起）。
     func categoryTarget(for app: AppUsageSummary) -> CategoryTarget {
         if AppCategoryKey.isChrome(summaryKey: app.key) {
-            return .unavailable("Chrome 按页面分类，请在明细记录里右键标签页")
+            return .unavailable(L("category.unavailable.chrome"))
         }
         let appKey = AppCategoryKey.key(bundleID: app.bundleID, name: app.appName)
         return .app(appKey: appKey, label: Self.shortAppName(app.appName))

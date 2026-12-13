@@ -62,6 +62,7 @@ Paste the analysis back in to import it — it's validated and previewed first, 
 ### A few nice touches
 
 - The ranking panel in the detail view switches between stacked and tabbed layouts;
+- The interface language switches between Chinese and English in one click, takes effect immediately, and more languages are planned;
 - Hovering over chart elements gives feedback, and the category ring's slices and legend highlight each other;
 - Closing the main window leaves a menu bar icon, so tracking continues;
 - Adjacent records of the same app and URL are merged on write, so switching jitter doesn't split one session into several rows;

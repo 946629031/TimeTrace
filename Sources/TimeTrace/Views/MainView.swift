@@ -32,9 +32,9 @@ struct MainView: View {
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .board: return "看板"
-            case .detail: return "明细"
-            case .diary: return "自记"
+            case .board: return L("tab.board")
+            case .detail: return L("tab.detail")
+            case .diary: return L("tab.diary")
             }
         }
     }
@@ -47,8 +47,8 @@ struct MainView: View {
         var id: String { rawValue }
         var title: String {
             switch self {
-            case .apps: return "应用"
-            case .sites: return "网站"
+            case .apps: return L("ranking.apps")
+            case .sites: return L("ranking.sites")
             }
         }
     }
@@ -92,7 +92,7 @@ struct MainView: View {
             Image(systemName: "hourglass")
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(.tint)
-            Text("时迹")
+            Text(L("app.name"))
                 .font(.system(size: 17, weight: .semibold, design: .rounded))
 
             Picker("", selection: $tab) {
@@ -103,17 +103,17 @@ struct MainView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .frame(width: 186)
-            .help("看板看整体, 明细逐条对账, 自记记自己说的这段时间在做什么")
+            .help(L("tab.help"))
 
             statusBadge
 
             if model.status == .running, let app = model.currentAppName {
-                Text("正在记录 \(AppModel.shortAppName(app))")
+                Text(L("header.recording", AppModel.shortAppName(app)))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             } else if model.status == .idle {
-                Text("闲置超过阈值，暂停计入")
+                Text(L("header.idlePaused"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -123,12 +123,12 @@ struct MainView: View {
             Button {
                 model.togglePause()
             } label: {
-                Label(model.isPaused ? "恢复记录" : "暂停记录",
+                Label(model.isPaused ? L("header.resume") : L("header.pause"),
                       systemImage: model.isPaused ? "play.fill" : "pause.fill")
             }
             .buttonStyle(.borderedProminent)
             .tint(model.isPaused ? .accentColor : .orange)
-            .help(model.isPaused ? "恢复记录前台应用使用时长" : "暂停记录，所有计时立即停止")
+            .help(model.isPaused ? L("header.resumeHelp") : L("header.pauseHelp"))
 
             Button(action: openSettings) {
                 Image(systemName: "gearshape")
@@ -137,7 +137,7 @@ struct MainView: View {
             }
             .buttonStyle(.borderless)
             .pointerOnHover()
-            .help("设置")
+            .help(L("common.settings"))
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
@@ -174,7 +174,7 @@ struct MainView: View {
                 Image(systemName: "chevron.left")
             }
             .buttonStyle(.borderless)
-            .help("前一天")
+            .help(L("toolbar.prevDay"))
 
             DatePicker("", selection: $model.selectedDate, displayedComponents: .date)
                 .labelsHidden()
@@ -186,10 +186,10 @@ struct MainView: View {
             }
             .buttonStyle(.borderless)
             .disabled(model.isViewingToday)
-            .help("后一天")
+            .help(L("toolbar.nextDay"))
 
             if !model.isViewingToday {
-                Button("回到今天") { model.goToToday() }
+                Button(L("toolbar.backToToday")) { model.goToToday() }
                     .buttonStyle(.link)
             }
 
@@ -198,22 +198,22 @@ struct MainView: View {
             Button {
                 model.dataSheet = .exportDay
             } label: {
-                Label("导出", systemImage: "square.and.arrow.up")
+                Label(L("toolbar.export"), systemImage: "square.and.arrow.up")
                     .font(.caption)
             }
             .buttonStyle(.borderless)
             .fixedSize()
-            .help("把这一天的数据导出成 JSON，附带交给 AI 的提示词")
+            .help(L("toolbar.exportHelp"))
 
             Button {
                 model.dataSheet = .importAnalysis
             } label: {
-                Label("导入", systemImage: "square.and.arrow.down")
+                Label(L("toolbar.import"), systemImage: "square.and.arrow.down")
                     .font(.caption)
             }
             .buttonStyle(.borderless)
             .fixedSize()
-            .help("导入 AI 分析好的 JSON（只写库，暂不显示）")
+            .help(L("toolbar.importHelp"))
 
             if let error = model.loadError {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
@@ -221,7 +221,7 @@ struct MainView: View {
                     .foregroundStyle(.red)
                     .lineLimit(1)
             } else {
-                Text("仅统计前台应用 · 闲置不计入 · 数据只保存在本机")
+                Text(L("toolbar.privacyNote"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -237,14 +237,14 @@ struct MainView: View {
     private var summaryColumn: some View {
         VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(model.isViewingToday ? "今日有效时长" : "当日有效时长")
+                Text(model.isViewingToday ? L("summary.effectiveToday") : L("summary.effectiveDay"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Text(DurationFormat.human(model.summary.totalSeconds))
                     .font(.system(size: 32, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .contentTransition(.numericText())
-                Text("\(model.summary.apps.count) 个应用")
+                Text(L("summary.appsCount", model.summary.apps.count))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -304,7 +304,7 @@ struct MainView: View {
         }
         .pickerStyle(.segmented)
         .labelsHidden()
-        .help("左栏一次只看一个排行；想上下一起看，可在设置里换成「上下堆叠」")
+        .help(L("ranking.help"))
     }
 
     private var hasSiteData: Bool {
@@ -318,11 +318,11 @@ struct MainView: View {
     private var categorySection: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
-                Text(model.isViewingToday ? "今日分类" : "当日分类")
+                Text(model.isViewingToday ? L("summary.categoryToday") : L("summary.categoryDay"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text("\(DurationFormat.human(model.categorySummary.classifiedSeconds)) 已归类")
+                Text(L("summary.classifiedNote", DurationFormat.human(model.categorySummary.classifiedSeconds)))
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }
@@ -368,7 +368,7 @@ struct MainView: View {
     private func appsSection(showsTitle: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             if showsTitle {
-                Text("按应用")
+                Text(L("summary.byApp"))
                     .font(.headline)
             }
 
@@ -377,7 +377,7 @@ struct MainView: View {
                     Image(systemName: "tray")
                         .font(.system(size: 26))
                         .foregroundStyle(.tertiary)
-                    Text(model.isViewingToday ? "今天还没有记录" : "这一天没有记录")
+                    Text(model.isViewingToday ? L("summary.noRecordsToday") : L("summary.noRecordsDay"))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 }
@@ -397,19 +397,19 @@ struct MainView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 if showsTitle {
-                    Text("网站排行")
+                    Text(L("summary.sitesRanking"))
                         .font(.headline)
                 }
                 Spacer()
-                Text("占 Chrome 时长")
+                Text(L("summary.chromeShare"))
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }
 
             if model.pageSummary.domains.isEmpty {
                 Text(model.pageSummary.chromeSeconds > 0
-                     ? "没有网站明细（扩展未上报或只访问了非网页页面）"
-                     : "这一天还没有标签页记录")
+                     ? L("summary.sitesEmpty")
+                     : L("summary.sitesEmptyDay"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 6)
@@ -424,7 +424,7 @@ struct MainView: View {
             if !model.pageSummary.topPages.isEmpty {
                 Divider()
                     .padding(.vertical, 2)
-                Text("页面 Top")
+                Text(L("summary.topPages"))
                     .font(.subheadline.weight(.medium))
                 ForEach(model.pageSummary.topPages) { page in
                     pageRow(page)
@@ -490,12 +490,12 @@ struct MainView: View {
         Button {
             URLActions.copy(page.url)
         } label: {
-            Label("复制地址", systemImage: "doc.on.doc")
+            Label(L("common.copyAddress"), systemImage: "doc.on.doc")
         }
         Button {
             URLActions.open(page.url)
         } label: {
-            Label("在浏览器中打开", systemImage: "arrow.up.right.square")
+            Label(L("common.openInBrowser"), systemImage: "arrow.up.right.square")
         }
         .disabled(!URLActions.canOpen(page.url))
         Divider()
@@ -519,7 +519,7 @@ struct MainView: View {
                 }
             }
             Divider()
-            Text("页面：\(label)")
+            Text(L("detail.menu.page", label))
         case .app(let appKey, let label):
             ForEach(PageCategory.allCases, id: \.self) { category in
                 Button {
@@ -533,7 +533,7 @@ struct MainView: View {
                 }
             }
             Divider()
-            Text("应用：\(label)（该应用全部记录一起变）")
+            Text(L("detail.menu.appAll", label))
         case .unavailable(let reason):
             Text(reason)
         }
@@ -555,7 +555,7 @@ struct MainView: View {
                 }
             }
             Divider()
-            Text("应用：\(label)（该应用全部记录一起变）")
+            Text(L("detail.menu.appAll", label))
         case .unavailable(let reason):
             Text(reason)
         case .page:
@@ -634,11 +634,15 @@ struct MainView: View {
     private var reconciliationText: some View {
         let page = model.pageSummary
         VStack(alignment: .leading, spacing: 2) {
-            Text("Chrome \(DurationFormat.human(page.chromeSeconds)) = 网站 \(DurationFormat.human(page.pageSeconds)) + 间隙 \(DurationFormat.human(page.gapSeconds)) + 未归类 \(DurationFormat.human(page.unclassifiedSeconds))")
+            Text(L("summary.reconcile",
+                   DurationFormat.human(page.chromeSeconds),
+                   DurationFormat.human(page.pageSeconds),
+                   DurationFormat.human(page.gapSeconds),
+                   DurationFormat.human(page.unclassifiedSeconds)))
             if !page.gaps.isEmpty {
-                Text("间隙构成：" + page.gaps.map { "\($0.displayName) \(DurationFormat.human($0.seconds))" }.joined(separator: " · "))
+                Text(L("summary.gapBreakdown") + page.gaps.map { "\($0.displayName) \(DurationFormat.human($0.seconds))" }.joined(separator: " · "))
             }
-            Text("未归类来自标签页切换瞬间、<1 秒噪声过滤和窗口失焦。")
+            Text(L("summary.unclassifiedNote"))
         }
         .font(.caption2)
         .foregroundStyle(.tertiary)
@@ -687,7 +691,7 @@ struct MainView: View {
     private var detailColumn: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("明细记录")
+                Text(L("detail.records"))
                     .font(.headline)
                 Spacer()
                 Text(model.selectedDayTitle)
@@ -702,13 +706,13 @@ struct MainView: View {
                     Image(systemName: "list.bullet.rectangle")
                         .font(.system(size: 30))
                         .foregroundStyle(.tertiary)
-                    Text("暂无记录")
+                    Text(L("detail.empty"))
                         .foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 Table(model.summary.segments, selection: $selectedSegmentID) {
-                    TableColumn("应用") { row in
+                    TableColumn(L("detail.col.app")) { row in
                         HStack(spacing: 6) {
                             Text(model.displayName(for: row))
                                 .lineLimit(1)
@@ -722,16 +726,16 @@ struct MainView: View {
                     }
                     .width(min: 180, ideal: 250)
 
-                    TableColumn("开始") { row in
+                    TableColumn(L("detail.col.start")) { row in
                         Text(Self.timeString(row.startedAt))
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                     }
                     .width(min: 64, ideal: 76)
 
-                    TableColumn("结束") { row in
+                    TableColumn(L("detail.col.end")) { row in
                         if row.isOpen {
-                            Text("进行中")
+                            Text(L("detail.ongoing"))
                                 .foregroundStyle(.green)
                         } else if let ended = row.endedAt {
                             Text(Self.timeString(ended))
@@ -741,7 +745,7 @@ struct MainView: View {
                     }
                     .width(min: 64, ideal: 76)
 
-                    TableColumn("时长") { row in
+                    TableColumn(L("detail.col.duration")) { row in
                         Text(DurationFormat.human(row.durationSeconds))
                             .monospacedDigit()
                     }
@@ -761,7 +765,7 @@ struct MainView: View {
                         .padding(.horizontal, 20)
                         .padding(.top, 4)
                 } else {
-                    Text("选中一条 Chrome 记录，可在下方查看其标签页")
+                    Text(L("detail.chromeHint"))
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                         .padding(.horizontal, 20)
@@ -784,10 +788,10 @@ struct MainView: View {
             let pages = model.pages(overlapping: row)
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Label("Chrome 标签页", systemImage: "globe")
+                    Label(L("detail.chromeTabs"), systemImage: "globe")
                         .font(.subheadline.weight(.medium))
                     Spacer()
-                    Text("\(pages.count) 段")
+                    Text(L("detail.pageCount", pages.count))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -848,15 +852,14 @@ struct MainView: View {
     private func emptyPageHint(for row: UsageSegmentRow) -> String {
         let end = row.endedAt ?? Date()
         if let firstPage = model.pageSummary.pages.first, end <= firstPage.startedAt {
-            return "这一段在当天最早的标签页记录（\(Self.hourMinute(firstPage.startedAt))）之前，"
-                + "那时扩展还没开始上报，所以没有 URL / 标题。"
+            return L("detail.emptyBeforeFirstPage", Self.hourMinute(firstPage.startedAt))
         }
-        return "该时段没有标签页数据（扩展未安装、未唤醒或页面不是 http/https）。"
+        return L("detail.emptyNoTabData")
     }
 
     private static func hourMinute(_ date: Date) -> String {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.locale = L10n.dateLocale
         formatter.timeZone = .current
         formatter.dateFormat = "HH:mm"
         return formatter.string(from: date)
@@ -864,7 +867,7 @@ struct MainView: View {
 
     private static func timeString(_ date: Date) -> String {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
+        formatter.locale = L10n.dateLocale
         formatter.timeZone = .current
         formatter.dateFormat = Calendar.current.isDateInToday(date) ? "HH:mm:ss" : "MM-dd HH:mm"
         return formatter.string(from: date)

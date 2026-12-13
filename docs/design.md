@@ -66,6 +66,7 @@ AppModel.pageSummary ──▶ MainView 网站排行 + Chrome 明细展开
 | `DomainNormalizer` | host 归一(小写、去末尾点、去 `www.`)、只收 http/https | Foundation |
 | `AppModel` | UI 快照(2 秒)、暂停/翻页、自记草稿与记录操作 | 引擎、数据库、Combine |
 | `SettingsStore` | 偏好读写(UserDefaults), 未知值回落默认 | Foundation |
+| `L10n` / `AppLanguage` | 双语取词 `L("key", args...)`(回落 当前语言→中文→key)、语言枚举与日期 locale (ADR-034) | Foundation |
 | `MainView` | 三页(看板/明细/自记)与顶部切换、明细与网站排行 | SwiftUI + TimeTraceCore |
 | `BoardView` | 看板: 指标卡、分类环、24 小时柱、排行、7 天趋势 | SwiftUI + TimeTraceCore |
 | `DiaryView` / `DiaryEditorSheet` | 自记表单、24 小时轴、列表与编辑弹窗 | SwiftUI + TimeTraceCore |
@@ -586,6 +587,7 @@ Chrome 与 App 之间只走本机 Unix domain socket(文件权限 0600), 不监�
 | --- | --- |
 | `Sources/TimeTraceCore/Support.swift` | AppIdentity、记录策略、状态枚举、时钟、时间格式、日志 |
 | `Sources/TimeTraceCore/SettingsStore.swift` | 偏好枚举与 UserDefaults 读写(ADR-030) |
+| `Sources/TimeTraceCore/L10n.swift` / `L10nTableZh.swift` / `L10nTableEn.swift` | 双语字典与取词(ADR-034), 加新语言 = 枚举值 + 字典 + 注册一行 |
 | `Sources/TimeTraceCore/Database.swift` | SQLite 封装、schema v1~v6 迁移、读写/封口查询(含自记原地更新与段接续的重开) |
 | `Sources/TimeTraceCore/Statistics.swift` | 日界裁剪、按应用聚合、明细行 |
 | `Sources/TimeTraceCore/BoardStatistics.swift` | 24 小时/按天分桶并配平 |
@@ -616,7 +618,7 @@ Chrome 与 App 之间只走本机 Unix domain socket(文件权限 0600), 不监�
 | `Sources/TimeTrace/Views/CategoryPalette.swift` | 四类配色(三处共用) |
 | `Sources/TimeTrace/Views/HoverSupport.swift` | 悬停底色与指针管理 |
 | `Sources/TimeTrace/Views/URLButtons.swift` | 地址复制/打开 |
-| `Sources/TimeTrace/Views/SettingsView.swift` | 设置面板(目前只有明细左栏排行一节) |
+| `Sources/TimeTrace/Views/SettingsView.swift` | 设置面板(通用→语言, 明细左栏排行两节) |
 | `Sources/TimeTrace/SettingsWindowController.swift` | 设置小窗与 activationPolicy |
 | `Sources/TimeTrace/MenuBarController.swift` | 菜单栏 |
 | `Sources/TimeTrace/MainWindowController.swift` | 窗口与 activationPolicy |

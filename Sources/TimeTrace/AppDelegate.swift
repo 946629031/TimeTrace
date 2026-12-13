@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import Combine
 import TimeTraceCore
 
 @MainActor
@@ -16,6 +17,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var menuBar: MenuBarController?
     private var settings: AppSettings?
     private var settingsWindow: SettingsWindowController?
+    /// 监听语言切换, 把窗口标题换成新语言 (ADR-034)。
+    private var languageCancellable: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let logger = FileLogger(fileURL: environment.logURL)
@@ -27,7 +30,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             database = try TimeTraceDatabase(path: environment.databaseURL.path)
         } catch {
             logger?.log("数据库初始化失败：\(error)", tag: "ERROR")
-            presentFatalError("无法打开数据库", detail: "\(error)\n\n路径：\(environment.databaseURL.path)")
+            presentFatalError(L("fatal.db.title"),
+                              detail: L("fatal.db.detail", "\(error)", environment.databaseURL.path))
             return
         }
         self.database = database
@@ -50,6 +54,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.settings = settings
         let settingsWindow = SettingsWindowController(settings: settings)
         self.settingsWindow = settingsWindow
+
+        // 语言切换: L10n.language 由 AppSettings.didSet 拨动, 这里只负责窗口标题。
+        // 窗口内的 SwiftUI 因 MainView / SettingsView 观察同一个 settings 对象而自动重算。
+        languageCancellable = settings.$language.dropFirst().sink { [weak self] _ in
+            self?.windowController?.window?.title = L("window.main")
+            self?.settingsWindow?.window?.title = L("window.settings")
+        }
 
         // Phase 2：标签页事件接收。判定完全复用引擎（Chrome 前台 && 未闲置），
         // 这里只负责把引擎状态接到 TabMonitor。
@@ -320,7 +331,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.alertStyle = .critical
         alert.messageText = message
         alert.informativeText = detail
-        alert.addButton(withTitle: "退出")
+        alert.addButton(withTitle: L("fatal.quit"))
         alert.runModal()
         NSApp.terminate(nil)
     }

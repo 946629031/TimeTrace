@@ -15,10 +15,10 @@ public enum PageCategory: String, CaseIterable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .study: return "学习"
-        case .work: return "工作"
-        case .entertainment: return "娱乐"
-        case .unknown: return "未分类"
+        case .study: return L("cat.study")
+        case .work: return L("cat.work")
+        case .entertainment: return L("cat.entertainment")
+        case .unknown: return L("cat.unknown")
         }
     }
 

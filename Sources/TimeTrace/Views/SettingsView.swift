@@ -8,7 +8,7 @@ import TimeTraceCore
 struct SettingsView: View {
     @ObservedObject var settings: AppSettings
 
-    static let panelSize = CGSize(width: 464, height: 424)
+    static let panelSize = CGSize(width: 464, height: 536)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -16,6 +16,7 @@ struct SettingsView: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    generalSection
                     rankingSection
                 }
                 .padding(20)
@@ -29,9 +30,9 @@ struct SettingsView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text("设置")
+            Text(L("settings.title"))
                 .font(.system(size: 15, weight: .semibold))
-            Text("只改这台机器上的显示方式，不动任何记录。")
+            Text(L("settings.subtitle"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -42,8 +43,8 @@ struct SettingsView: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text("改动立即生效 · 只保存在本机")
-            Text("闲置阈值、开机自启等设置后续加在这里。")
+            Text(L("settings.footer.immediate"))
+            Text(L("settings.footer.future"))
                 .foregroundStyle(.tertiary)
         }
         .font(.caption2)
@@ -52,19 +53,48 @@ struct SettingsView: View {
         .padding(.vertical, 10)
     }
 
-    // MARK: - 明细
+    // MARK: - 通用
 
-    private var rankingSection: some View {
+    /// 语言选择: 选项永远用语言自己的母语写 (中文 / English), 方便用户在
+    /// 看不懂当前语言的情况下也能找到切回去的入口。
+    private var generalSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("明细")
+            Text(L("settings.section.general"))
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
 
             VStack(alignment: .leading, spacing: 10) {
-                Text("左栏排行")
+                Text(L("settings.language.title"))
                     .font(.callout.weight(.medium))
 
-                Text("「按应用」和「网站排行」在左栏里怎么摆。")
+                Text(L("settings.language.desc"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Picker("", selection: $settings.language) {
+                    ForEach(AppLanguage.allCases, id: \.self) { language in
+                        Text(language.displayName).tag(language)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+            }
+        }
+    }
+
+    // MARK: - 明细
+
+    private var rankingSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(L("settings.section.detail"))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text(L("settings.ranking.title"))
+                    .font(.callout.weight(.medium))
+
+                Text(L("settings.ranking.desc"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -96,11 +126,11 @@ private struct RankingLayoutPreview: View {
         VStack(alignment: .leading, spacing: 9) {
             if layout == .tabs {
                 tabBar
-                section(names: ["Xcode", "Chrome", "飞书"], fractions: [0.78, 0.5, 0.3], tint: .accentColor)
+                section(names: ["Xcode", "Chrome", L("settings.preview.feishu")], fractions: [0.78, 0.5, 0.3], tint: .accentColor)
             } else {
-                caption("按应用")
+                caption(L("summary.byApp"))
                 section(names: ["Xcode", "Chrome"], fractions: [0.78, 0.5], tint: .accentColor)
-                caption("网站排行")
+                caption(L("summary.sitesRanking"))
                 section(names: ["github.com", "bilibili.com"], fractions: [0.62, 0.34], tint: .teal)
             }
         }
@@ -112,8 +142,8 @@ private struct RankingLayoutPreview: View {
 
     private var tabBar: some View {
         HStack(spacing: 2) {
-            tabItem("应用", selected: true)
-            tabItem("网站", selected: false)
+            tabItem(L("ranking.apps"), selected: true)
+            tabItem(L("ranking.sites"), selected: false)
         }
         .padding(2)
         .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.12)))

@@ -1,6 +1,6 @@
 # HANDOFF — 收工记录
 
-更新时间: 2026-12-13 07:00 (自记开始/结束允许相等, 零时长 v0.8.4)
+更新时间: 2026-12-13 15:55 (界面双语 中文/English, v0.9.0)
 
 ## 当前阶段
 
@@ -19,6 +19,7 @@
 | Finder 不记录 | 0.8.2 | 访达/桌面不再产生 `app_usage` 行, ADR-005 已反转; 旧数据保留 |
 | 自记草稿默认时刻 | 0.8.3 | 切页不再写入当前时刻, 草稿已有值一律保留; 手动按钮不变 |
 | 自记允许零时长 | 0.8.4 | 开始/结束可完全相等, 全链路校验 `start <= end`; 消除同分钟点两按钮残留的 +1 小时 |
+| 界面双语 | 0.9.0 | 设置加「语言」(中文/English), 全部 UI 文案走 core 的 L10n 目录表, 加新语言零改调用点 (ADR-034) |
 | 开源 README | Unreleased | 英文 README.md(首页默认) + 中文 README_CN.md 双语互链, 开发文档在 `docs/DEVELOPMENT.md`, 补 MIT LICENSE, 截图用演示数据 |
 
 下一个建议: **把分析结果显示出来**（看板/明细各接一处）→ 闲置阈值可调 → CSV 导出。
@@ -26,7 +27,21 @@
 Release v0.8.4 已发布(应用 zip + 扩展 zip, 含 xattr 放行说明与自包含 host 注册命令)。
 尚未做: Apple 签名公证(下载仍需 xattr)、扩展私钥仍在公开仓库 `chrome-extension/keys/`(风险低, 可考虑清理)。
 
-## 最近七轮 (0.8.1 / 0.8.2 / 0.8.3 / 0.8.4)
+## 最近七轮 (0.8.0 ~ 0.9.0)
+
+- **0.9.0 界面双语**: 用户要求设置里加语言选项 (先英语), 且设计上预留西语/日语等扩展。
+  自建 L10n 目录表 (`TimeTraceCore/L10n.swift` + `L10nTableZh/En.swift`, 无 Xcode 用不了
+  String Catalog): `L("key", args...)` 取词, 回落链 当前语言→中文→key; `AppLanguage`
+  枚举 (zh/en, rawValue 兼作持久化契约与系统语言匹配) + `SettingsStore.appLanguage` +
+  `AppSettings.@Published language` (didSet 拨 `L10n.language`)。切换即时生效: SwiftUI 树
+  靠 MainView/SettingsView 观察同一 settings 对象; 菜单栏 item 全留引用由 2 秒 refresh()
+  改标题; 窗口标题走 AppDelegate 的 Combine sink。日期 formatter 的 zh_CN 写死改
+  `L10n.dateLocale`。日志保持中文; 导出给 AI 的提示词是 ADR-032 契约不翻译。
+  自测 121 → 128 (runLocalizationTests: 表注册/key 一致性/取词/回落/偏好读写)。
+  验收: 截图进程用 `defaults write com.timetrace.TimeTrace appLanguage en` 切语言,
+  中英两版 board/detail/diary/settings/export 均核过, 无残留中文与裸 key;
+  未验证: 真人点设置里语言选择器的即时刷新 (自动化环境点不了, 机制上靠
+  objectWillChange 全树重算, 见 REPORT「未验证」节)。
 
 - **0.8.4 自记允许零时长**: 用户要求开始/结束可完全相等, 只保证 `start <= end`.
   根因: 点「开始记录」预填 +1 小时, 同分钟内点「记录结束」被严格 `now > start` 判错,

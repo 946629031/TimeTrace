@@ -15,7 +15,7 @@ struct ImportSheet: View {
     @State private var text = ""
     @State private var phase: Phase = .input
     @State private var errorText: String?
-    @State private var source = "粘贴"
+    @State private var source = L("import.source.paste")
 
     private enum Phase: Equatable {
         case input
@@ -55,9 +55,9 @@ struct ImportSheet: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text("导入 AI 分析结果")
+            Text(L("import.title"))
                 .font(.system(size: 15, weight: .semibold))
-            Text("把 agent 按提示词返回的 JSON 粘进来，或选择文件。只写库，暂时不在界面上显示。")
+            Text(L("import.subtitle"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -78,18 +78,18 @@ struct ImportSheet: View {
                 Button {
                     chooseFile()
                 } label: {
-                    Label("选择文件…", systemImage: "doc.badge.plus")
+                    Label(L("import.chooseFile"), systemImage: "doc.badge.plus")
                         .font(.caption)
                 }
                 .buttonStyle(.borderless)
-                Button("填入示例") {
+                Button(L("import.fillSample")) {
                     text = sampleJSON
-                    source = "示例"
+                    source = L("import.source.sample")
                     errorText = nil
                 }
                 .buttonStyle(.link)
                 .font(.caption)
-                Button("清空") {
+                Button(L("import.clear")) {
                     text = ""
                     errorText = nil
                 }
@@ -111,7 +111,7 @@ struct ImportSheet: View {
                         errorText = nil
                     }
                 if text.isEmpty {
-                    Text("粘贴 agent 返回的 JSON：可以带 json 代码块围栏，也可以直接是纯 JSON。")
+                    Text(L("import.placeholder"))
                         .font(.system(size: 11))
                         .foregroundStyle(.tertiary)
                         .padding(.horizontal, 12)
@@ -127,7 +127,7 @@ struct ImportSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            Text("要求：day 为 yyyy-MM-dd；intervals 按时间升序、不重叠；start / end 用 HH:mm 或 HH:mm:ss。")
+            Text(L("import.requirements"))
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -139,9 +139,9 @@ struct ImportSheet: View {
     private func previewSection(_ preview: AnalysisImportPreview) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("准备导入 \(dayText(preview.day))")
+                Text(L("import.previewTitle", dayText(preview.day)))
                     .font(.callout.weight(.medium))
-                Text("\(preview.intervals.count) 段 · 合计 \(DurationFormat.human(preview.totalSeconds))")
+                Text(L("import.previewCount", preview.intervals.count, DurationFormat.human(preview.totalSeconds)))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -229,14 +229,14 @@ struct ImportSheet: View {
                     .font(.system(size: 20))
                     .foregroundStyle(.green)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("已写入 \(dayText(result.day))")
+                    Text(L("import.done", dayText(result.day)))
                         .font(.callout.weight(.medium))
-                    Text("\(result.count) 段 · \(DurationFormat.human(result.totalSeconds)) · 第 \(result.runNumber) 次导入")
+                    Text(L("import.doneCount", result.count, DurationFormat.human(result.totalSeconds), result.runNumber))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
-            Text("结果存在数据库里，暂时不在看板或明细里显示；同一段数据重复导入会多一个批次，旧批次不删。")
+            Text(L("import.doneNote"))
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -251,29 +251,29 @@ struct ImportSheet: View {
     private var footer: some View {
         HStack(spacing: 8) {
             if case .input = phase {
-                Text("写入前会先校验时间是否重叠、是否超出当天。")
+                Text(L("import.footerNote"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer()
             switch phase {
             case .input:
-                Button("关闭") { dismiss() }
+                Button(L("common.close")) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button("检查") { check() }
+                Button(L("import.check")) { check() }
                     .buttonStyle(.borderedProminent)
                     .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .keyboardShortcut(.defaultAction)
             case .preview:
-                Button("返回修改") { phase = .input }
-                Button("确认导入") { confirm() }
+                Button(L("import.back")) { phase = .input }
+                Button(L("import.confirm")) { confirm() }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
             case .done:
-                Button("关闭") { dismiss() }
+                Button(L("common.close")) { dismiss() }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
-                Button("再导入一份") {
+                Button(L("import.again")) {
                     text = ""
                     phase = .input
                     errorText = nil
@@ -295,7 +295,7 @@ struct ImportSheet: View {
             errorText = error.description
             phase = .input
         } catch {
-            errorText = "解析失败：\(error.localizedDescription)"
+            errorText = L("import.error.parse", error.localizedDescription)
             phase = .input
         }
     }
@@ -315,22 +315,23 @@ struct ImportSheet: View {
     }
 
     /// 给第一次用的人看的格式样例。日期跟着当前选中的日子走，导入后能直接和自记/明细对照。
+    /// 样例里的内容文字随界面语言走（它只是示例数据, 不参与任何契约）。
     private var sampleJSON: String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
         let day = formatter.string(from: model.selectedDate)
         return """
-        {"day":"\(day)","summary":"示例：写代码 → 看视频 → 午休","intervals":[
-          {"start":"09:00","end":"11:30","label":"写时迹的导出功能","category":"work","confidence":0.85,"note":"依据 Cursor 与 Chrome 记录"},
-          {"start":"11:30","end":"12:00","label":"看 B 站视频","category":"entertainment","confidence":0.7},
-          {"start":"12:00","end":"13:30","label":"午休","category":"unknown","confidence":0.6}
-        ],"highlights":["上午最专注"]}
+        {"day":"\(day)","summary":"\(L("sample.summary"))","intervals":[
+          {"start":"09:00","end":"11:30","label":"\(L("sample.label1"))","category":"work","confidence":0.85,"note":"\(L("sample.note1"))"},
+          {"start":"11:30","end":"12:00","label":"\(L("sample.label2"))","category":"entertainment","confidence":0.7},
+          {"start":"12:00","end":"13:30","label":"\(L("sample.label3"))","category":"unknown","confidence":0.6}
+        ],"highlights":["\(L("sample.highlight"))"]}
         """
     }
 
     private func chooseFile() {        let panel = NSOpenPanel()
-        panel.title = "选择分析结果 JSON"
+        panel.title = L("import.panel.title")
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         panel.allowedContentTypes = [.json, .plainText]
@@ -341,7 +342,7 @@ struct ImportSheet: View {
             source = url.lastPathComponent
             errorText = nil
         } catch {
-            errorText = "读文件失败：\(error.localizedDescription)"
+            errorText = L("import.error.fileRead", error.localizedDescription)
         }
     }
 
@@ -358,8 +359,8 @@ struct ImportSheet: View {
         input.dateFormat = "yyyy-MM-dd"
         guard let date = input.date(from: day) else { return day }
         let output = DateFormatter()
-        output.locale = Locale(identifier: "zh_CN")
-        output.dateFormat = "yyyy 年 M 月 d 日"
+        output.locale = L10n.dateLocale
+        output.dateFormat = L("date.format.long")
         return output.string(from: date)
     }
 }

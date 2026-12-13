@@ -54,32 +54,32 @@ struct DiaryView: View {
     private var formPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("自记")
+                Text(L("diary.title"))
                     .font(.system(size: 15, weight: .semibold))
-                Text(model.isViewingToday ? "记下今天每一段在做什么" : "记下这一天每一段在做什么")
+                Text(model.isViewingToday ? L("diary.subtitleToday") : L("diary.subtitleDay"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                timeField(title: "开始时间",
+                timeField(title: L("diary.startTime"),
                           value: startBinding,
                           isMarked: model.diaryDraft.startPinned,
-                          actionTitle: "开始记录",
+                          actionTitle: L("diary.markStart"),
                           actionHelp: startHelp,
                           action: markStart)
-                timeField(title: "结束时间",
+                timeField(title: L("diary.endTime"),
                           value: endBinding,
                           isMarked: model.diaryDraft.endPinned,
-                          actionTitle: "记录结束",
+                          actionTitle: L("diary.markEnd"),
                           actionHelp: endHelp,
                           action: markEnd)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("事件内容")
+                    Text(L("diary.content"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    TextField("学习 / 休息 / 看抖音", text: labelBinding)
+                    TextField(L("diary.contentPlaceholder"), text: labelBinding)
                         .textFieldStyle(.roundedBorder)
                         .onSubmit { add() }
                 }
@@ -89,7 +89,7 @@ struct DiaryView: View {
             Button {
                 add()
             } label: {
-                Text("添加")
+                Text(L("diary.add"))
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
@@ -111,7 +111,7 @@ struct DiaryView: View {
 
             Spacer(minLength: 0)
 
-            Text("这些记录只存在本机，和自动采集的应用时长分开存，互不影响。")
+            Text(L("diary.privacyNote"))
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -177,16 +177,16 @@ struct DiaryView: View {
 
     private var startHelp: String {
         guard let start = model.diaryDraft.start, model.diaryDraft.startPinned else {
-            return "把此刻填进开始时间"
+            return L("diary.markStartHelp")
         }
-        return "开始时间已记为 \(DiaryTimeFormat.hhmm(start))；再点一次更新为此刻"
+        return L("diary.markStartHelpSet", DiaryTimeFormat.hhmm(start))
     }
 
     private var endHelp: String {
         guard let end = model.diaryDraft.end, model.diaryDraft.endPinned else {
-            return "把此刻填进结束时间"
+            return L("diary.markEndHelp")
         }
-        return "结束时间已记为 \(DiaryTimeFormat.hhmm(end))；再点一次更新为此刻"
+        return L("diary.markEndHelpSet", DiaryTimeFormat.hhmm(end))
     }
 
     /// 「开始 / 结束」只是时刻，日期取当前选中的那天。
@@ -209,7 +209,7 @@ struct DiaryView: View {
         let seconds = Int(end.timeIntervalSince(start))
         // 允许零时长：两端相等时给出「合计 0 秒」的反馈, 不再当成无效输入藏掉.
         guard seconds >= 0 else { return nil }
-        return "合计 \(DurationFormat.human(seconds))"
+        return L("diary.total", DurationFormat.human(seconds))
     }
 
     private var currentStart: Date { model.diaryDraft.start ?? Date() }
@@ -253,7 +253,7 @@ struct DiaryView: View {
         // 允许与开始相等：同一分钟内点「开始记录」再点「记录结束」就是零时长, 不该被拦下,
         // 否则结束时间会停在 markStart 预填的 +1 小时, 平白多出一小时.
         guard now >= combine(currentStart) else {
-            errorText = "结束时间不能早于开始时间：先点「开始记录」，或把开始时间调早一点。"
+            errorText = L("diary.markEndError")
             return
         }
         var draft = model.diaryDraft
@@ -391,10 +391,10 @@ struct DiaryView: View {
     /// 空轴提示跟着「开始时间」走，滚到哪儿提示就在哪儿，而不是钉在早上 8 点。
     private var emptyHint: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("这一天还没有自记")
+            Text(L("diary.empty"))
                 .font(.callout)
                 .foregroundStyle(.secondary)
-            Text("左边填好开始、结束和内容，点「添加」就会画到这条时间轴上。")
+            Text(L("diary.emptyHint"))
                 .font(.caption)
                 .foregroundStyle(.tertiary)
         }
@@ -437,14 +437,14 @@ struct DiaryView: View {
     private var listPanel: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
-                Text("自记")
+                Text(L("diary.list.title"))
                     .font(.system(size: 13, weight: .semibold))
                 Text(listSummary)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
                 if !model.diaryEntries.isEmpty {
-                    Text("右键一条可删除")
+                    Text(L("diary.list.deleteHint"))
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }
@@ -457,7 +457,7 @@ struct DiaryView: View {
             if model.diaryEntries.isEmpty {
                 VStack {
                     Spacer()
-                    Text("没有记录")
+                    Text(L("diary.list.empty"))
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                     Spacer()
@@ -477,8 +477,8 @@ struct DiaryView: View {
     }
 
     private var listSummary: String {
-        guard !model.diaryEntries.isEmpty else { return "共 0 条" }
-        return "\(model.diaryEntries.count) 条 · 合计 \(DurationFormat.human(model.diaryTotalSeconds))"
+        guard !model.diaryEntries.isEmpty else { return L("diary.list.countZero") }
+        return L("diary.list.count", model.diaryEntries.count, DurationFormat.human(model.diaryTotalSeconds))
     }
 
     private func entryRow(_ entry: DiaryEntryRecord) -> some View {
@@ -580,11 +580,11 @@ private struct DiaryBlockView: View {
             withAnimation(.easeOut(duration: 0.12)) { isHovering = inside }
         }
         .contextMenu {
-            Button("更新到当前时间", action: onExtend)
+            Button(L("common.updateToNow"), action: onExtend)
                 .disabled(Date() <= block.startAt)
-            Button("修改开始 / 结束时间…", action: onEdit)
+            Button(L("common.editTimes"), action: onEdit)
             Divider()
-            Button("删除这条自记", role: .destructive, action: onDelete)
+            Button(L("common.deleteEntry"), role: .destructive, action: onDelete)
         }
     }
 
@@ -594,7 +594,7 @@ private struct DiaryBlockView: View {
 
     private var helpText: String {
         let base = "\(block.label) · \(DurationFormat.human(block.durationSeconds))"
-        return isStretched ? base + " · 短事件按最小高度显示" : base
+        return isStretched ? base + " · " + L("diary.block.stretched") : base
     }
 
     /// 单行块的内容行: 内容占用剩余宽度、可截断, 时长固定在右端不被挤掉。
@@ -665,7 +665,7 @@ private struct DiaryEntryRow: View {
                     }
                     .buttonStyle(.borderless)
                     .foregroundStyle(.secondary)
-                    .help("删除这条自记")
+                    .help(L("common.deleteEntry"))
                 }
             }
             .frame(width: 18)
@@ -683,11 +683,11 @@ private struct DiaryEntryRow: View {
             withAnimation(.easeOut(duration: 0.12)) { isHovering = inside }
         }
         .contextMenu {
-            Button("更新到当前时间", action: onExtend)
+            Button(L("common.updateToNow"), action: onExtend)
                 .disabled(Date() <= entry.startAt)
-            Button("修改开始 / 结束时间…", action: onEdit)
+            Button(L("common.editTimes"), action: onEdit)
             Divider()
-            Button("删除这条自记", role: .destructive, action: onDelete)
+            Button(L("common.deleteEntry"), role: .destructive, action: onDelete)
         }
     }
 

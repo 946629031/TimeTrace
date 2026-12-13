@@ -19,8 +19,8 @@ struct ExportSheet: View {
 
     private var dayTitle: String {
         let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "zh_CN")
-        formatter.dateFormat = "yyyy 年 M 月 d 日"
+        formatter.locale = L10n.dateLocale
+        formatter.dateFormat = L("date.format.long")
         return formatter.string(from: model.selectedDate)
     }
 
@@ -52,9 +52,9 @@ struct ExportSheet: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text("导出 \(dayTitle) 的数据")
+            Text(L("export.title", dayTitle))
                 .font(.system(size: 15, weight: .semibold))
-            Text("文件里已经写好「这些是什么数据、要返回什么格式」，整份发给 AI 就行。")
+            Text(L("export.subtitle"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -68,20 +68,20 @@ struct ExportSheet: View {
         let isEmpty = totals.appSegments == 0 && totals.diaryEntries == 0
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 14) {
-                statItem("记录时长", DurationFormat.human(totals.recordedSeconds))
-                statItem("应用片段", "\(totals.appSegments)")
-                statItem("标签页", "\(totals.pageSegments)")
-                statItem("间隙", "\(totals.gaps)")
-                statItem("自记", "\(totals.diaryEntries)")
+                statItem(L("export.stat.recorded"), DurationFormat.human(totals.recordedSeconds))
+                statItem(L("export.stat.apps"), "\(totals.appSegments)")
+                statItem(L("export.stat.pages"), "\(totals.pageSegments)")
+                statItem(L("export.stat.gaps"), "\(totals.gaps)")
+                statItem(L("export.stat.diary"), "\(totals.diaryEntries)")
                 Spacer(minLength: 0)
             }
             if totals.omittedPages > 0 {
-                Text("页面太多，已省略 \(totals.omittedPages) 条较短的标签页（保留占时最久的 \(totals.pageSegments) 条）。")
+                Text(L("export.omitted", totals.omittedPages, totals.pageSegments))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
             if isEmpty {
-                Text("这一天还没有记录，导出的文件只有提示词。")
+                Text(L("export.empty"))
                     .font(.caption2)
                     .foregroundStyle(.orange)
             }
@@ -102,17 +102,17 @@ struct ExportSheet: View {
     private func promptSection(_ payload: AnalysisExportPayload) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .firstTextBaseline) {
-                Text("提示词")
+                Text(L("export.prompt"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-                Text("已写进 JSON 的 prompt 字段")
+                Text(L("export.promptNote"))
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                 Spacer()
                 Button {
                     copyPrompt(payload)
                 } label: {
-                    Label(copied ? "已复制" : "复制", systemImage: copied ? "checkmark" : "doc.on.doc")
+                    Label(copied ? L("common.copied") : L("common.copy"), systemImage: copied ? "checkmark" : "doc.on.doc")
                         .font(.caption)
                 }
                 .buttonStyle(.borderless)
@@ -142,31 +142,31 @@ struct ExportSheet: View {
                 HStack(spacing: 6) {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(.green)
-                    Text("已保存到 \(savedURL.path)")
+                    Text(L("export.savedTo", savedURL.path))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    Button("在访达中显示") {
+                    Button(L("export.reveal")) {
                         NSWorkspace.shared.activateFileViewerSelecting([savedURL])
                     }
                     .buttonStyle(.link)
                     .font(.caption)
                 }
             } else {
-                Text("存成本地 .json，不联网、不上传。")
+                Text(L("export.saveNote"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
             HStack(spacing: 8) {
                 Spacer()
-                Button("关闭") { dismiss() }
+                Button(L("common.close")) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Button {
                     save()
                 } label: {
-                    Label(savedURL == nil ? "保存 JSON…" : "再存一份…", systemImage: "square.and.arrow.down")
+                    Label(savedURL == nil ? L("export.save") : L("export.saveAgain"), systemImage: "square.and.arrow.down")
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(payload == nil)
@@ -183,7 +183,7 @@ struct ExportSheet: View {
             loadError = nil
         } catch {
             payload = nil
-            loadError = "读取数据库失败：\(error)"
+            loadError = L("error.dbRead", "\(error)")
         }
     }
 
@@ -202,12 +202,12 @@ struct ExportSheet: View {
         do {
             payload = try model.makeExportPayload()
         } catch {
-            saveError = "这一天的数据读不出来：\(error)"
+            saveError = L("export.error.read", "\(error)")
             return
         }
         let panel = NSSavePanel()
-        panel.title = "保存这一天的时间记录"
-        panel.message = "这个文件可以直接发给 AI 分析。"
+        panel.title = L("export.panel.title")
+        panel.message = L("export.panel.message")
         panel.nameFieldStringValue = payload.suggestedFileName
         panel.canCreateDirectories = true
         panel.allowedContentTypes = [.json]
@@ -217,7 +217,7 @@ struct ExportSheet: View {
             savedURL = url
             saveError = nil
         } catch {
-            saveError = "写文件失败：\(error.localizedDescription)"
+            saveError = L("export.error.write", error.localizedDescription)
         }
     }
 }

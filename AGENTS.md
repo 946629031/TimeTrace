@@ -17,7 +17,7 @@
 ./build.sh                 # 构建 release 并同步装到 /Applications/时迹.app
 CONFIG=debug ./build.sh    # debug 构建
 INSTALL_APP=0 ./build.sh   # 只产项目内 TimeTrace.app，不写 /Applications
-./test.sh                  # 106 个自测用例（必须全绿）
+./test.sh                  # 128 个自测用例（必须全绿）
 ./install-host.sh          # 装 Chrome Native Messaging host 清单（幂等）
 ./scripts/make-icon.sh     # 重新生成 Resources/AppIcon.icns（只在改图标设计时跑）
 open -a "时迹"    # 运行安装副本；open TimeTrace.app 跑项目内副本也行
@@ -72,7 +72,12 @@ open -a "时迹"    # 运行安装副本；open TimeTrace.app 跑项目内副本
   不要事后回填历史行。阈值只在 `RecordContinuity.maxReuseGap` 定义一处;
   任一 URL 拿不到就不合并, 跨 `page_gap` 不合并。改这块必须同时跑自测里的接续用例。
 - 资源：新增通知/定时器必须在 stop/deinit 里移除；监听注册要幂等（`started` 标志）。
-- UI 文案用中文，原生控件优先，不做管理后台式设计。
+- 界面双语（中文/English, ADR-034）: **不要在界面代码里写死任何文案**, 一律走
+  `L("key")` / `L("key", args...)`（core 的 `L10n.swift`, 字典在 `L10nTableZh/En.swift`）。
+  新增文案时 zh/en 两份字典同步加 key（自测会查 key 集合一致性）; 写死 `zh_CN` 的
+  DateFormatter 一律改用 `L10n.dateLocale`。加新语言三步: `AppLanguage` 加枚举值 →
+  新建 `L10nTable` 字典 → `L10n.tables` 注册。日志保持中文; 导出给 AI 的提示词是
+  ADR-032 契约, 不翻译。原生控件优先，不做管理后台式设计。
 - 标签页侧（Phase 2）：
   - `TabMonitor` 也是**主线程**对象。`TabEventServer` 在后台队列收 socket，解码后
     `DispatchQueue.main.async` 交过去，别在后台线程碰引擎或数据库以外的东西。

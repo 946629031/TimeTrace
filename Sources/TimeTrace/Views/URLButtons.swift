@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import TimeTraceCore
 
 /// 复制 / 打开一个页面地址。右键菜单与行内小按钮共用这里的实现,
 /// 免得「能不能打开」这种判断在两处写出两套。
@@ -53,7 +54,7 @@ struct CopyURLButton: View {
         }
         .buttonStyle(.plain)
         .pointerOnHover()
-        .help(copied ? "已复制" : "复制地址")
+        .help(copied ? L("common.copied") : L("common.copyAddress"))
         .onHover { hovering = $0 }
     }
 }
@@ -71,7 +72,7 @@ struct OpenURLButton: View {
             HStack(spacing: 3) {
                 Image(systemName: "arrow.up.right.square")
                     .font(.system(size: 9, weight: .semibold))
-                Text("打开")
+                Text(L("common.open"))
                     .font(.system(size: 10, weight: .medium))
             }
             .foregroundStyle(hovering ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(Color.secondary))
@@ -86,7 +87,7 @@ struct OpenURLButton: View {
         }
         .buttonStyle(.plain)
         .pointerOnHover()
-        .help("在默认浏览器里打开这个地址")
+        .help(L("common.openBrowserHelp"))
         .disabled(!URLActions.canOpen(url))
         .onHover { hovering = $0 }
     }

@@ -11,15 +11,15 @@ public enum DetailRankingLayout: String, CaseIterable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .tabs: return "分段切换"
-        case .stacked: return "上下堆叠"
+        case .tabs: return L("layout.tabs")
+        case .stacked: return L("layout.stacked")
         }
     }
 
     public var summary: String {
         switch self {
-        case .tabs: return "左栏顶部加一个切换器, 一次只看「应用」或「网站」, 列表能长一些。"
-        case .stacked: return "应用排行与网站排行上下连着排, 同一次滚动里都能看到。"
+        case .tabs: return L("layout.tabs.summary")
+        case .stacked: return L("layout.stacked.summary")
         }
     }
 }
@@ -31,6 +31,7 @@ public enum DetailRankingLayout: String, CaseIterable, Sendable {
 public final class SettingsStore {
     public enum Key {
         public static let detailRankingLayout = "detailRankingLayout"
+        public static let language = "appLanguage"
     }
 
     private let defaults: UserDefaults
@@ -50,6 +51,20 @@ public final class SettingsStore {
         }
         set {
             defaults.set(newValue.rawValue, forKey: Key.detailRankingLayout)
+        }
+    }
+
+    /// 界面语言。没设置过时跟随系统首选语言。
+    public var language: AppLanguage {
+        get {
+            guard let raw = defaults.string(forKey: Key.language),
+                  let language = AppLanguage(rawValue: raw) else {
+                return AppLanguage.systemDefault()
+            }
+            return language
+        }
+        set {
+            defaults.set(newValue.rawValue, forKey: Key.language)
         }
     }
 }

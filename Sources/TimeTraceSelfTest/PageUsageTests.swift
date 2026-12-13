@@ -559,6 +559,8 @@ func runPageStatisticsTests(_ t: TestHarness) {
         t.equal(summary.domains[0].topTitle, "A")
         t.close(summary.domains[1].fraction, 0.15, accuracy: 0.0001)
         t.equal(summary.topPages.first?.title, "A")
+        // displayName 随界面语言走, 这里钉住中文再断言 (ADR-034)。
+        L10n.language = .zh
         t.equal(summary.gaps.first?.displayName, "扩展未上报")
     }
 

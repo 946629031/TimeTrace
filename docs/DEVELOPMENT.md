@@ -202,7 +202,7 @@ open -a "时迹"   # 时迹要在运行
 ## 测试
 
 ```bash
-./test.sh           # 118 个自测用例（状态机 / 统计 / SQLite / 标签页 / 分类 / 看板 / 自记 / 设置 / 导出导入）
+./test.sh           # 128 个自测用例（状态机 / 统计 / SQLite / 标签页 / 分类 / 看板 / 自记 / 设置 / 导出导入 / 本地化）
 ```
 
 > 本机只有 Command Line Tools，**没有 XCTest.framework**，`swift test` 会报 `XCTest not available`。

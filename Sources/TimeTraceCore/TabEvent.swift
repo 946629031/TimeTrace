@@ -169,9 +169,9 @@ public enum PageGapReason: String, CaseIterable, Sendable {
 
     public var displayName: String {
         switch self {
-        case .noTabEvent: return "扩展未上报"
-        case .unsupportedURL: return "非网页页面"
-        case .missingData: return "页面信息缺失"
+        case .noTabEvent: return L("gap.noTabEvent")
+        case .unsupportedURL: return L("gap.unsupportedURL")
+        case .missingData: return L("gap.missingData")
         }
     }
 }

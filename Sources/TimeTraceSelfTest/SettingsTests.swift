@@ -45,7 +45,7 @@ func runSettingsTests(_ t: TestHarness) {
         t.equal(DetailRankingLayout.tabs.rawValue, "tabs", "tabs")
         t.equal(DetailRankingLayout.stacked.rawValue, "stacked", "stacked")
         t.equal(DetailRankingLayout.allCases.count, 2, "只有两种形态")
-        t.expect(DetailRankingLayout.allCases.allSatisfy { !$0.displayName.isEmpty }, "都有中文名")
+        t.expect(DetailRankingLayout.allCases.allSatisfy { !$0.displayName.isEmpty }, "都有展示名")
     }
 
     t.test("设置读写只落在自己的 defaults（测试库不影响真实偏好）") {

@@ -26,28 +26,31 @@ struct DiaryEditorSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 3) {
-                Text("修改自记")
+                Text(L("diaryEditor.title"))
                     .font(.system(size: 15, weight: .semibold))
-                Text("原先 \(DiaryTimeFormat.hhmm(entry.startAt)) – \(DiaryTimeFormat.hhmm(entry.endAt)) · \(DurationFormat.human(entry.durationSeconds))")
+                Text(L("diaryEditor.original",
+                       DiaryTimeFormat.hhmm(entry.startAt),
+                       DiaryTimeFormat.hhmm(entry.endAt),
+                       DurationFormat.human(entry.durationSeconds)))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
             VStack(alignment: .leading, spacing: 10) {
-                field("开始时间") {
+                field(L("diary.startTime")) {
                     DatePicker("", selection: $start, displayedComponents: .hourAndMinute)
                         .labelsHidden()
                         .datePickerStyle(.field)
                         .frame(width: 110)
                 }
-                field("结束时间") {
+                field(L("diary.endTime")) {
                     DatePicker("", selection: $end, displayedComponents: .hourAndMinute)
                         .labelsHidden()
                         .datePickerStyle(.field)
                         .frame(width: 110)
                 }
-                field("事件内容") {
-                    TextField("学习 / 休息 / 看抖音", text: $label)
+                field(L("diary.content")) {
+                    TextField(L("diary.contentPlaceholder"), text: $label)
                         .textFieldStyle(.roundedBorder)
                         .frame(maxWidth: .infinity)
                         .onSubmit { save() }
@@ -60,7 +63,7 @@ struct DiaryEditorSheet: View {
                     .foregroundStyle(.secondary)
                 Spacer()
                 if !isValidRange {
-                    Text("结束时间不能早于开始时间")
+                    Text(L("error.diary.endBeforeStart"))
                         .font(.caption)
                         .foregroundStyle(.red)
                 }
@@ -75,9 +78,9 @@ struct DiaryEditorSheet: View {
 
             HStack {
                 Spacer()
-                Button("取消") { dismiss() }
+                Button(L("common.cancel")) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button("保存") { save() }
+                Button(L("common.save")) { save() }
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent)
                     .disabled(!isValidRange)
@@ -101,7 +104,7 @@ struct DiaryEditorSheet: View {
 
     private var durationText: String {
         guard isValidRange else { return "—" }
-        return "合计 \(DurationFormat.human(Int(end.timeIntervalSince(start))))"
+        return L("diary.total", DurationFormat.human(Int(end.timeIntervalSince(start))))
     }
 
     private func save() {

@@ -77,11 +77,11 @@ public enum MonitorStatus: String, Sendable {
     /// UI 文案。
     public var displayName: String {
         switch self {
-        case .running: return "运行中"
-        case .paused: return "已暂停"
-        case .idle: return "闲置中"
-        case .asleep: return "睡眠中"
-        case .locked: return "锁屏中"
+        case .running: return L("status.running")
+        case .paused: return L("status.paused")
+        case .idle: return L("status.idle")
+        case .asleep: return L("status.asleep")
+        case .locked: return L("status.locked")
         }
     }
 }
@@ -146,16 +146,17 @@ public enum Timestamp {
 
 public enum DurationFormat {
     /// 人类可读时长：45 秒 / 3 分 20 秒 / 1 小时 05 分。
+    /// 文案随 `L10n.language` 走（英文界面是 45s / 3m 20s / 1h 05m）。
     public static func human(_ seconds: Int) -> String {
         let s = max(0, seconds)
-        if s < 60 { return "\(s) 秒" }
+        if s < 60 { return L("dur.sec", s) }
         if s < 3600 {
             let m = s / 60, r = s % 60
-            return r == 0 ? "\(m) 分" : "\(m) 分 \(r) 秒"
+            return r == 0 ? L("dur.min", m) : L("dur.min.sec", m, r)
         }
         let h = s / 3600
         let m = (s % 3600) / 60
-        return String(format: "%d 小时 %02d 分", h, m)
+        return L("dur.hour.min", h, m)
     }
 
     /// 紧凑格式用于菜单栏：1:23 / 12:05 / 1:02:03。

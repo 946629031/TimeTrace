@@ -73,23 +73,23 @@ public enum AnalysisImportError: Error, Equatable, CustomStringConvertible {
     public var description: String {
         switch self {
         case .empty:
-            return "内容是空的，先把 agent 返回的 JSON 粘进来。"
+            return L("import.err.empty")
         case .notJSON:
-            return "这段内容不是合法的 JSON 对象，检查一下是不是漏了引号或括号。"
+            return L("import.err.notJSON")
         case .missingDay:
-            return "缺少 day 字段（形如 2026-12-13），不知道这段分析属于哪一天。"
+            return L("import.err.missingDay")
         case .badDay(let value):
-            return "day 字段「\(value)」不是 yyyy-MM-dd 格式的日期。"
+            return L("import.err.badDay", value)
         case .missingIntervals:
-            return "缺少 intervals 数组，没有可导入的时间段。"
+            return L("import.err.missingIntervals")
         case .emptyIntervals:
-            return "intervals 是空的，没有可导入的时间段。"
+            return L("import.err.emptyIntervals")
         case .badInterval(let index, let reason):
-            return "第 \(index) 段有问题：\(reason)"
+            return L("import.err.badInterval", index, reason)
         case .overlap(let currentStart, let previousEnd):
-            return "时间段重叠了：有一段从 \(currentStart) 开始，但上一段到 \(previousEnd) 才结束。"
+            return L("import.err.overlap", currentStart, previousEnd)
         case .outOfDay(let index, let start, let end):
-            return "第 \(index) 段（\(start)–\(end)）超出了这一天，跨天的时间请拆成两段。"
+            return L("import.err.outOfDay", index, start, end)
         }
     }
 }
@@ -146,12 +146,12 @@ public enum AnalysisImportParser {
         for (offset, item) in rawList.enumerated() {
             let index = offset + 1
             guard let dict = item as? [String: Any] else {
-                throw AnalysisImportError.badInterval(index: index, reason: "不是一个对象。")
+                throw AnalysisImportError.badInterval(index: index, reason: L("import.reason.notObject"))
             }
             guard let startRaw = stringValue(dict["start"]), !startRaw.isEmpty,
                   let endRaw = stringValue(dict["end"]), !endRaw.isEmpty
             else {
-                throw AnalysisImportError.badInterval(index: index, reason: "缺 start 或 end。")
+                throw AnalysisImportError.badInterval(index: index, reason: L("import.reason.missingStartEnd"))
             }
 
             let start: Date
@@ -160,11 +160,11 @@ public enum AnalysisImportParser {
                 start = try parseClock(startRaw, dayStart: dayStart, dayEnd: dayEnd, timeZone: timeZone)
                 end = try parseClock(endRaw, dayStart: dayStart, dayEnd: dayEnd, timeZone: timeZone)
             } catch {
-                throw AnalysisImportError.badInterval(index: index, reason: "时间「\(startRaw)–\(endRaw)」看不懂，请用 HH:mm。")
+                throw AnalysisImportError.badInterval(index: index, reason: L("import.reason.badTime", startRaw, endRaw))
             }
 
             guard end > start else {
-                throw AnalysisImportError.badInterval(index: index, reason: "结束时间不晚于开始时间。")
+                throw AnalysisImportError.badInterval(index: index, reason: L("import.reason.endBeforeStart"))
             }
             guard start >= dayStart, end <= dayEnd else {
                 throw AnalysisImportError.outOfDay(
@@ -177,7 +177,7 @@ public enum AnalysisImportParser {
             let label = (stringValue(dict["label"]) ?? stringValue(dict["activity"]) ?? "")
                 .trimmingCharacters(in: .whitespacesAndNewlines)
             guard !label.isEmpty else {
-                throw AnalysisImportError.badInterval(index: index, reason: "label 是空的。")
+                throw AnalysisImportError.badInterval(index: index, reason: L("import.reason.emptyLabel"))
             }
 
             var category = PageCategory.unknown
@@ -185,14 +185,14 @@ public enum AnalysisImportParser {
                 if let mapped = parseCategory(from: rawCategory) {
                     category = mapped
                 } else {
-                    warnings.append("第 \(index) 段的分类「\(rawCategory)」不认识，按未分类存了。")
+                    warnings.append(L("import.warn.badCategory", index, rawCategory))
                 }
             }
 
             var confidence: Double?
             if let number = doubleValue(dict["confidence"]) {
                 if number < 0 || number > 1 {
-                    warnings.append("第 \(index) 段的 confidence 是 \(number)，超出 0~1，已夹到边界。")
+                    warnings.append(L("import.warn.confidence", index, "\(number)"))
                     confidence = min(max(number, 0), 1)
                 } else {
                     confidence = number
@@ -269,20 +269,20 @@ public enum AnalysisImportParser {
               let hour = Int(parts[0]),
               let minute = Int(parts[1]),
               (0...59).contains(minute)
-        else { throw AnalysisImportError.badInterval(index: 0, reason: "时间格式不对") }
+        else { throw AnalysisImportError.badInterval(index: 0, reason: L("import.reason.badTimeFormat")) }
 
         let second = parts.count == 3 ? Int(parts[2]) : 0
         guard let second, (0...59).contains(second) else {
-            throw AnalysisImportError.badInterval(index: 0, reason: "秒数不对")
+            throw AnalysisImportError.badInterval(index: 0, reason: L("import.reason.badSeconds"))
         }
         if hour == 24 {
             guard minute == 0, second == 0 else {
-                throw AnalysisImportError.badInterval(index: 0, reason: "24 点只能写成 24:00")
+                throw AnalysisImportError.badInterval(index: 0, reason: L("import.reason.onlyMidnight"))
             }
             return dayEnd
         }
         guard (0...23).contains(hour) else {
-            throw AnalysisImportError.badInterval(index: 0, reason: "小时超出范围")
+            throw AnalysisImportError.badInterval(index: 0, reason: L("import.reason.hourRange"))
         }
         return dayStart.addingTimeInterval(TimeInterval(hour * 3600 + minute * 60 + second))
     }
