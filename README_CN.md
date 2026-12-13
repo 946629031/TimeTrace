@@ -84,7 +84,7 @@
 需要 macOS 14.0+ 和 Command Line Tools(无需 Xcode)。
 
 ```bash
-git clone <你的仓库地址> && cd TimeTrace-时迹
+git clone https://github.com/946629031/TimeTrace.git && cd TimeTrace-时迹
 ./build.sh                      # 构建并安装到 /Applications
 open -a "时迹"                   # 启动
 ```

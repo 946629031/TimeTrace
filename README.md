@@ -84,7 +84,7 @@ This deserves its own section, because the biggest worry about a tracker is "are
 Requires macOS 14.0+ and Command Line Tools (no Xcode needed).
 
 ```bash
-git clone <your-repository-url> && cd TimeTrace-时迹
+git clone https://github.com/946629031/TimeTrace.git && cd TimeTrace-时迹
 ./build.sh                      # build and install to /Applications
 open -a "TimeTrace"             # launch
 ```
